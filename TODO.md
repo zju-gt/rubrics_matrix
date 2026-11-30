@@ -2,6 +2,21 @@
 - [ ] 【qkw】理解实证研究部分的文献调研结果，尤其是bias&rub。
 - [ ] 【qkw】把调研结果汇报给师哥（放进notion）
 - [ ] 初步**复现**GenRubric论文的实验，关注混淆矩阵实验细节
+  - 范围（2026-11-30 与师哥对齐）：复现**交叉打分矩阵** + **主结果表 Table 1 的评测协议**；不复现 GRPO 训练；**不强求复现数字，只看展示出的细节**
+  - 已知事实（论文 `papers/2608.29856/AnonymousSubmission2027.tex`）：
+    - 交叉打分的回答模型 G 与 judge J 是**同一个固定 LLM**（L253）；型号原文/仓库/HF 模型卡均未写明，框架图该步标的是 Qwen logo
+    - Table 1 不经过诱导/矩阵：8 个模型预生成回答，比较生成 rubric 与专家 rubric 给出的排序（ρ/τ_b/Top-1/Pairwise，L592–596）；评测 judge = Qwen3.5-27B（temperature 0）；judge prompt 见附录 L1054–1167
+    - 700 题 = HealthBench 300 + PRBench Finance/Legal Hard 各 150 + ResearchRubrics 100（seed 42 抽样，非作者自建）
+    - GitHub 仓库只有 README/图，无代码；HF 权重 `chenyifan0929/GenRubric-{4,8,14}B`，rubric 生成 prompt：`Generate a comprehensive evaluation rubric for the following query:\n\n{query}`，无 system prompt，max_new_tokens=2048
+    - 论文未给出：诱导回答的 prompt、通用 LLM 基线生成 rubric 的 prompt、回答采样参数
+  - 决定：复现中 G = J = **Qwen3.5-27B**（我们的假设，非原文写明）；**我们自己的实验 G ≠ J**（师哥认同）
+  - 要观察的细节：
+    - [ ] 对角线 vs 非对角线的虚高幅度（自诱导自评）
+    - [ ] 天花板效应：非对角格是否普遍接近满分
+    - [ ] 矩阵行方差 vs 列方差（差异来自“谁诱导”还是“谁来判”）
+    - [ ] 按 Pⱼ 归一化前后排序是否变化；负权重准则的实际触发率
+    - [ ] 工程：诱导回答长度、judge 解析失败率、每格调用成本
+  - 附加对照（低成本）：同一批 rubric 与诱导回答，把 J 换成别族模型（如 GLM-5.2）重新打分，量化 G = J 带来的偏差
 - [ ] 完成模型，数据集的选择，开始进行初步**实证研究**
   - [ ] 调研bias & rubric实证研究一般是怎么做的
   - [ ] 计划好要做哪些方面的实证研究（计划做哪些实验，例如不同模型家族）
