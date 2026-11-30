@@ -1,22 +1,27 @@
 - [ ] 【qkw】整理文献调研结果，放到notion里面
 - [ ] 【qkw】理解实证研究部分的文献调研结果，尤其是bias&rub。
 - [ ] 【qkw】把调研结果汇报给师哥（放进notion）
-- [ ] 初步**复现**GenRubric论文的实验，关注混淆矩阵实验细节
-  - 范围（2026-11-30 与师哥对齐）：复现**交叉打分矩阵** + **主结果表 Table 1 的评测协议**；不复现 GRPO 训练；**不强求复现数字，只看展示出的细节**
-  - 已知事实（论文 `papers/2608.29856/AnonymousSubmission2027.tex`）：
-    - 交叉打分的回答模型 G 与 judge J 是**同一个固定 LLM**（L253）；型号原文/仓库/HF 模型卡均未写明，框架图该步标的是 Qwen logo
-    - Table 1 不经过诱导/矩阵：8 个模型预生成回答，比较生成 rubric 与专家 rubric 给出的排序（ρ/τ_b/Top-1/Pairwise，L592–596）；评测 judge = Qwen3.5-27B（temperature 0）；judge prompt 见附录 L1054–1167
-    - 700 题 = HealthBench 300 + PRBench Finance/Legal Hard 各 150 + ResearchRubrics 100（seed 42 抽样，非作者自建）
-    - GitHub 仓库只有 README/图，无代码；HF 权重 `chenyifan0929/GenRubric-{4,8,14}B`，rubric 生成 prompt：`Generate a comprehensive evaluation rubric for the following query:\n\n{query}`，无 system prompt，max_new_tokens=2048
-    - 论文未给出：诱导回答的 prompt、通用 LLM 基线生成 rubric 的 prompt、回答采样参数
-  - 决定：复现中 G = J = **Qwen3.5-27B**（我们的假设，非原文写明）；**我们自己的实验 G ≠ J**（师哥认同）
-  - 要观察的细节：
-    - [ ] 对角线 vs 非对角线的虚高幅度（自诱导自评）
-    - [ ] 天花板效应：非对角格是否普遍接近满分
-    - [ ] 矩阵行方差 vs 列方差（差异来自“谁诱导”还是“谁来判”）
-    - [ ] 按 Pⱼ 归一化前后排序是否变化；负权重准则的实际触发率
-    - [ ] 工程：诱导回答长度、judge 解析失败率、每格调用成本
-  - 附加对照（低成本）：同一批 rubric 与诱导回答，把 J 换成别族模型（如 GLM-5.2）重新打分，量化 G = J 带来的偏差
+- [ ] 初步**复现**一篇有代码的一致性相关工作，关注实验细节 —— **MRRG**（arXiv 2607.01830，Many Voices, One Reward；2026-11-30 师哥认可）
+  - 换掉 GenRubric（2608.29856）的原因：其仓库只有 README，无代码（调查记录见本文件 commit 3d6582a 版本）
+  - 原则：**不强求复现数字，只看展示出的细节**；**我们自己的实验 G ≠ J**（师哥认同）；服务器组内共用，**不改动任何他人环境**
+  - MRRG 是什么：同一模型 ① 自己先写一份 sample response → ② 以 5 个角色（user/expert/researcher/linguist/educator）各看 query+sample response 写 ≤10 条带权 yes/no 准则 → ③ 拼接 + 精确文本去重 → ④ 同一模型逐准则逐候选判 YES/NO，加权得分比大小。生成器 = 回答模型 = judge
+  - 代码：上游 `fudazhiaka/Many-Voices-One-Reward-...` commit `3d3c14b`，单文件 `MRRG.py`；支持 RewardBench-2 / JudgeBench；**不含** PPE、单角色/RSVRG/SVRG/CtT 基线、RLVR
+  - 环境：远端 `/sdb/wangyucheng/matrix_rubric/`（我们的目录）；Python 只读借用 `/sde/XV_LLM/.conda/envs/gemma`（vllm 0.19.1，不往里装包，需要装包时另建 venv）；HF 走 hf-mirror，缓存放我们目录；只用空闲卡
+  - 工作内容：
+    - [ ] W1 冒烟：JudgeBench 10 条，Qwen3.5-27B，端到端跑通
+    - [ ] W2 JudgeBench 全量（350 对），Qwen3.5-27B
+    - [ ] W3 锚点：gpt-oss-120b（论文骨干，服务器有权重）跑 JudgeBench，对照论文 74.8
+    - [ ] W4 RewardBench-2（1865 条，调用量约为 JudgeBench 的 10 倍以上），视 W2/W3 耗时决定
+    - [ ] W5 离线分析（不需重跑，用 judge.csv 里逐准则的 source_personas + verdict）：单角色 / 留一角色准确率；**角色之间判决一致率 vs 与金标一致率**（= 师哥“一致性 ≠ 正确性”的直接小样本检验）；角色间准则重合度
+  - 预期产出：
+    - 各 run 的准确率（27B 无论文数可对；gpt-oss-120b 有）+ 与论文差距
+    - 细节清单：各步 token 长度、rubric JSON 解析失败率、去重前后准则数、judge 解析失败率、平局率、每步耗时
+    - W5 的一致性 vs 正确性表
+  - 读代码已发现的细节（待跑数确认影响）：
+    - 输出路径 `os.path.join(prefix, model_id)`：model_id 传绝对路径时会写进模型权重目录 → 必须显式 `--output_dir`
+    - 去重只做小写后的精确匹配，语义重复全部保留
+    - JudgeBench 平局直接算错；RewardBench-2 只取第一个 chosen（论文附录说“所有 chosen 都要高于所有 rejected”，Ties 子集会受影响）
+    - 思维内容靠 `</think>` 剥离；gpt-oss 的 harmony 输出格式能否被正确剥离待 W3 验证
 - [ ] 完成模型，数据集的选择，开始进行初步**实证研究**
   - [ ] 调研bias & rubric实证研究一般是怎么做的
   - [ ] 计划好要做哪些方面的实证研究（计划做哪些实验，例如不同模型家族）
