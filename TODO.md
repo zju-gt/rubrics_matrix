@@ -8,11 +8,19 @@
   - 代码：上游 `fudazhiaka/Many-Voices-One-Reward-...` commit `3d3c14b`，单文件 `MRRG.py`；支持 RewardBench-2 / JudgeBench；**不含** PPE、单角色/RSVRG/SVRG/CtT 基线、RLVR
   - 环境：远端 `/sdb/wangyucheng/matrix_rubric/`（我们的目录）；Python 只读借用 `/sde/XV_LLM/.conda/envs/gemma`（vllm 0.19.1，不往里装包，需要装包时另建 venv）；HF 走 hf-mirror，缓存放我们目录；只用空闲卡
   - 工作内容：
-    - [ ] W1 冒烟：JudgeBench 10 条，Qwen3.5-27B，端到端跑通
-    - [ ] W2 JudgeBench 全量（350 对），Qwen3.5-27B
-    - [ ] W3 锚点：gpt-oss-120b（论文骨干，服务器有权重）跑 JudgeBench，对照论文 74.8
-    - [ ] W4 RewardBench-2（1865 条，调用量约为 JudgeBench 的 10 倍以上），视 W2/W3 耗时决定
-    - [ ] W5 离线分析（不需重跑，用 judge.csv 里逐准则的 source_personas + verdict）：单角色 / 留一角色准确率；**角色之间判决一致率 vs 与金标一致率**（= 师哥“一致性 ≠ 正确性”的直接小样本检验）；角色间准则重合度
+    - [x] W1 冒烟：JudgeBench 10 条，Qwen3.5-27B，端到端跑通（9/10 对；每对约 49 条准则；judge 解析失败 0%）
+    - [x] W2 JudgeBench 全量（350 对），Qwen3.5-27B：ACC 76.29%
+    - [x] W3 锚点：gpt-oss-120b 跑 JudgeBench：ACC 71.71% / 重跑 73.14%（论文 74.8，差 2–3 点，大致复现）
+    - [ ] W4 RewardBench-2：未做（耗卡大，优先级低）
+    - [x] W5 离线分析（脚本 `scripts/analyze_jb.py`、`sig_joint_error.py`、`sig_cross_source.py`；结果在远端 `runs/_analysis/`）
+  - 结果摘要（2026-12-01，JudgeBench 350 对，平局算错）：
+    - B：rubric 来源 × judge 的 2×2。准确率主要由 judge 决定（换 Qwen 当 judge 高 4–7 点），rubric 来源只影响 0–2 点；G≠J 不吃亏（最好的一格是 gpt-oss 写 rubric、Qwen 判）。同模型重跑差 1.4 点，即噪声量级
+    - A：各角色判决“一起错”的程度显著高于独立预期（平均 ratio 1.5–2.6，类别内置换 + Bonferroni 下 5–10/10 对显著），但 ratio 大小主要随 judge 变
+    - C1：固定 judge 时同源角色对的 ratio 比跨源高约 0.12–0.135（p≈0.08–0.10，不显著），同模型重跑的阴性对照约为 0。注意 C1 的跨源组含同角色对（ratio 最高），检验偏保守
+    - 读码 / 跑数发现：Gemma-4、gpt-oss 的思考用特殊 token 标记，vllm 默认解码时删掉特殊 token，导致 MRRG 的 `</think>` 剥离失效，整段思考被当作 sample response（修正版 `MRRG/MRRG_strip.py`，说明见 `MRRG/UPSTREAM.md`）；`--skip_judge` 只是“已有 judge.csv 时读取”，并不跳过判分
+  - C2（扩到 6 个来源：+Gemma-4-31B、gpt-oss-20b、Qwen3.6-27B、GLM-4.7-Flash）**已于 2026-12-01 停止**：它测的是判决层面一起出错，与计划中的实证研究（rubric 内容 vs 专家金标准的逐准则覆盖 / 漏集重合）不是一回事。停止时的完成情况见远端 `runs/C2_STOPPED.md`；GLM-4.7-Flash 权重已下载到远端 `models/`
+- [ ] 复现 **RubricBench** 并让 Qwen 跑通（师哥：目的同 MRRG，复现并熟悉流程）
+  - 开工前先确认：2026-12-01 同账号下已有 `/home/wangyucheng/rubric/scripts/rubricbench_smoke.py`（grpo_zdy 环境，在 GPU5 跑过），可能已有人在做，先问师哥或先读该脚本
   - 预期产出：
     - 各 run 的准确率（27B 无论文数可对；gpt-oss-120b 有）+ 与论文差距
     - 细节清单：各步 token 长度、rubric JSON 解析失败率、去重前后准则数、judge 解析失败率、平局率、每步耗时
@@ -22,7 +30,7 @@
     - 去重只做小写后的精确匹配，语义重复全部保留
     - JudgeBench 平局直接算错；RewardBench-2 只取第一个 chosen（论文附录说“所有 chosen 都要高于所有 rejected”，Ties 子集会受影响）
     - 思维内容靠 `</think>` 剥离；gpt-oss 的 harmony 输出格式能否被正确剥离待 W3 验证
-- [ ] 完成模型，数据集的选择，开始进行初步**实证研究**
+- [ ] 完成模型，数据集的选择，开始进行初步**实证研究**（设计尚未定稿，2026-12-01）
   - [ ] 调研bias & rubric实证研究一般是怎么做的
   - [ ] 计划好要做哪些方面的实证研究（计划做哪些实验，例如不同模型家族）
   - [ ] 实现实证研究实验代码并运行实验
