@@ -1,0 +1,230 @@
+\section{实证研究：单源盲区、同源相关性与一致性--有效性背离}
+\label{sec:empirical}
+
+在提出多源评分标准整合（Assembled Rubrics）方法之前，我们首先系统性地检验当前“以大语言模型（LLM）自动生成评分标准（rubric）替代人类专家标准”这一范式的底层假设。具体而言，我们围绕四个核心问题展开实证研究：（1）单模型生成的评分标准在不同任务领域中能覆盖多少人类专家标准？其主要失败模式是幻觉错误还是系统性遗漏？（2）不同来源的评分标准在盲区与非专家补充内容上是否独立，抑或沿模型血缘呈现结构化相关性？（3）当评分标准既用于指导生成（优化目标）又用于打分评估（评判器）时，高互评一致性是否意味着高专家有效性？（4）在同等预算下，跨家族多源整合相比同模型重采样或同家族整合能带来多大的覆盖率收益？
+
+\subsection{实验设置与评估协议}
+\label{sec:exp_setup}
+
+\paragraph{数据集与领域覆盖。}
+为考察评分标准质量随任务专业化程度的变化，我们构建了横跨 4 个领域的统一评测基准，共包含 551 道开放式问题（其中 401 道进入交叉诱导交互矩阵）：
+\begin{itemize}
+    \item \textbf{Chat / IF（通用对话与指令遵循）}：采样自 RubricBench 的 150 道题目（100 题入矩阵），附带真实人类标注的成对偏好（preference pairs）及专家原子评分标准；
+    \item \textbf{Medical（临床医疗咨询）}：采样自 HealthBench 的 150 道题目（100 题入矩阵），包含执业医师编写的正负权重临床评分条款；
+    \item \textbf{Finance / Law（金融与法律专业分析）}：采样自 PRBench 的 150 道题目（金融、法律各 75 题，轮次 $\le 4$；100 题入矩阵），包含高权重专业合规与风险规避条款；
+    \item \textbf{Research（前沿科研问答）}：取自 ResearchRubrics 的全部 101 道题目（101 题全量入矩阵），考察长程研究综述与方法论严谨性。
+\end{itemize}
+
+\paragraph{10 模型开源池与单因素控制变量设计。}
+为在控制混杂因素的前提下解耦参数规模、模型代际/版本与模型家族三类来源关系，我们选取了跨 4 个开源家族的 10 个模型作为评分标准生成器，每个模型在每道题上独立采样 $K=2$ 份评分标准（用于饱和曲线的三个代表模型额外采样至 $K=8$）：
+\begin{itemize}
+    \item \textbf{Qwen 家族（5 模型）}：\texttt{Qwen3.5-4B}、\texttt{Qwen3.5-9B}、\texttt{Qwen3.5-27B}$^\dagger$（构成纯粹的同代际参数规模轴）；\texttt{Qwen3.6-27B}、\texttt{Qwen3.8-27B}（与 \texttt{Qwen3.5-27B}$^\dagger$ 构成纯粹的同规模代际演进轴）。
+    \item \textbf{Gemma-4 家族（3 模型）}：\texttt{Gemma4-E2B}、\texttt{Gemma4-E4B}、\texttt{Gemma4-31B}$^\dagger$（第二条独立的同代际稠密参数规模轴）。
+    \item \textbf{GLM 与 Mistral 家族（各 1 模型）}：\texttt{GLM4.7-Flash}（30B-A3B MoE 架构，激活参数量 3B）与 \texttt{Mistral-24B}（\texttt{Mistral-Small-24B-Instruct-2501}，纯文本 24B 稠密架构），与 Qwen、Gemma 共同构成 4 家族跨源对照。
+\end{itemize}
+
+\paragraph{三角色解耦协议与无污染专家基准 $a^*$。}
+为消除评判模型与生成模型同源造成的自评偏差（self-preference bias），我们严格执行三角色解耦：选用池外强模型 \texttt{gpt-oss-120b} 固定担任响应生成器（Responder $R$）、条款级打分器（Judge $J$）、专家条款匹配器以及非专家语义簇的四分类标注器；语义聚类采用本地 \texttt{bge-m3} 嵌入（主阈值 $\tau=0.80$，并在 $0.75/0.85$ 上验证稳健性）。
+
+在交互矩阵实验中，对于每道题，Responder $R$ 分别依据每份生成评分标准 $r_j$ 诱导生成回答 $y_j$，并依据人类专家标准 $r^*$ 生成专家锚定回答 $a^*$。需要特别指出的是，在专业领域（\texttt{Medical}、\texttt{Finance/Law}、\texttt{Research}）中，专家标准同时包含正向得分项（weight $>0$）与负向扣分/禁止项（weight $<0$）。我们在构造 $a^*$ 时显式将两类条款分离为“必须满足的必备要求”与“严格避免的不良行为”，经检验该构造使 $a^*$ 的正权重专家条款满足率达到 90.3\%--96.4\%，并将负权重误触发率压低至 6.2\%--11.9\%（相比直接拼接条款时的 29.8\%--54.7\% 大幅消除提示词污染）。
+
+\paragraph{抗不均衡统计估计框架。}
+由于不同家族纳入的模型数量不等（如 Qwen 有 5 个模型而 GLM、Mistral 各 1 个），朴素的模型对等权平均会被大模型家族的 $O(n^2)$ 内部格点主导。为此，我们在核心汇总与归因分析中采用两项统计准则：（1）\textbf{家族块平衡估计量（Family-Block-Balanced Estimator）}，先在各模型家族块内取均值再等权聚合；（2）\textbf{逆块大小加权最小二乘（Inverse-Block-Size WLS）与精确 Shapley $R^2$ 分解}，对每对模型 $(m_1, m_2)$ 赋予权重 $w_{m_1,m_2} = \frac{1}{|F(m_1)| \cdot |F(m_2)|}$（$|F(m)|$ 为其所属家族的模型数），确保每个有序家族块对总方差贡献完全相等。所有置信区间均由题目级集群自助法（Question-level Cluster Bootstrap，95\% CI）估计。
+
+---
+
+\subsection{发现一：单源评分标准在专业领域存在系统性覆盖悬崖与高漏检盲区}
+\label{sec:finding1}
+
+表~\ref{tab:quality} 汇总了全部 10 个模型及人类专家标准在 4 个领域上的专家条款召回率（Rec.）、幻觉错误率（Hall.）以及通用对话成对偏好选择准确率（Chat/IF Pref. Acc.）。实验呈现出三个清晰且稳健的模式：
+
+\begin{table*}[t]
+\centering
+\caption{不同模型设置与任务领域下生成评分标准的质量评估（10 模型 + 专家基准）。Rec.$\uparrow$ 表示生成标准覆盖专家原子条款的比例；Hall.$\downarrow$ 表示生成条款中被判定为事实错误或与题干冲突的比例；Chat/IF Pref.$\uparrow$ 表示在 RubricBench 真实人类偏好对上的选择准确率。$\dagger$ 标示跨组对照锚点模型。}
+\label{tab:quality}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccccccccc}
+\toprule
+\multirow{2}{*}{\textbf{对照维度}} & \multirow{2}{*}{\textbf{评分标准生成器}} & \multicolumn{2}{c}{\textbf{Chat / IF}} & \multicolumn{2}{c}{\textbf{Medical}} & \multicolumn{2}{c}{\textbf{Finance / Law}} & \multicolumn{2}{c}{\textbf{Research}} & \multicolumn{2}{c}{\textbf{Avg.}} & \textbf{Chat/IF} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(lr){9-10}\cmidrule(lr){11-12}\cmidrule(lr){13-13}
+& & Rec.$\uparrow$ & Hall.$\downarrow$ & Rec.$\uparrow$ & Hall.$\downarrow$ & Rec.$\uparrow$ & Hall.$\downarrow$ & Rec.$\uparrow$ & Hall.$\downarrow$ & Rec.$\uparrow$ & Hall.$\downarrow$ & Pref.$\uparrow$ \\
+\midrule
+\multirow{3}{*}{规模（Qwen3.5）}
+ & Qwen3.5-4B & 0.570 & 0.024 & 0.253 & 0.018 & 0.260 & 0.012 & 0.231 & 0.005 & 0.328 & 0.015 & 0.562 \\
+ & Qwen3.5-9B & 0.549 & 0.027 & 0.221 & 0.014 & 0.224 & 0.012 & 0.219 & 0.002 & 0.303 & 0.014 & 0.573 \\
+ & Qwen3.5-27B$^\dagger$ & 0.638 & 0.013 & 0.273 & \textbf{0.007} & 0.246 & 0.008 & 0.228 & 0.003 & 0.346 & 0.008 & \textbf{0.610} \\
+\midrule
+\multirow{2}{*}{版本（Qwen-27B）}
+ & Qwen3.6-27B & 0.643 & 0.015 & 0.303 & 0.011 & 0.252 & 0.005 & 0.254 & 0.005 & 0.363 & 0.009 & 0.581 \\
+ & Qwen3.8-27B & \textbf{0.650} & 0.020 & 0.292 & 0.009 & 0.280 & 0.010 & 0.233 & 0.005 & 0.364 & 0.011 & 0.594 \\
+\midrule
+\multirow{3}{*}{规模（Gemma-4）}
+ & Gemma4-E2B & 0.569 & 0.009 & 0.228 & 0.023 & 0.238 & 0.003 & 0.213 & 0.002 & 0.312 & 0.009 & 0.530 \\
+ & Gemma4-E4B & 0.542 & \textbf{0.007} & 0.259 & 0.008 & 0.277 & \textbf{0.001} & 0.239 & \textbf{0.000} & 0.329 & \textbf{0.004} & 0.554 \\
+ & Gemma4-31B$^\dagger$ & 0.537 & 0.010 & 0.258 & 0.008 & 0.271 & 0.003 & 0.224 & 0.002 & 0.322 & 0.006 & 0.550 \\
+\midrule
+\multirow{2}{*}{跨家族对照}
+ & GLM4.7-Flash (30B-A3B) & 0.389 & 0.039 & 0.174 & 0.057 & 0.178 & 0.043 & 0.177 & 0.022 & 0.230 & 0.040 & 0.532 \\
+ & Mistral-24B & 0.540 & 0.008 & \textbf{0.306} & 0.012 & \textbf{0.344} & 0.006 & \textbf{0.270} & 0.001 & \textbf{0.365} & 0.007 & 0.545 \\
+\midrule
+基准参考 & 人类专家标准 $r^*$ & 1.000 & 0.000 & 1.000 & 0.000 & 1.000 & 0.000 & 1.000 & 0.000 & 1.000 & 0.000 & \textbf{0.770} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\begin{enumerate}
+    \item \textbf{显著的领域覆盖悬崖。}在通用对话领域（\texttt{Chat/IF}），主流稠密模型的专家条款召回率普遍达到 0.537--0.650；然而一旦进入高专业门槛领域（\texttt{Medical}、\texttt{Finance/Law}、\texttt{Research}），所有模型的召回率均发生断崖式下跌，集中在 0.213--0.344 区间，即单份模型生成的评分标准平均会遗漏超过三分之二的专家关注点。即便将全部 10 个模型的 20 份评分标准取并集，在 \texttt{Medical}、\texttt{Finance/Law} 与 \texttt{Research} 中仍有 \textbf{28.7\%}（514/1,794）、\textbf{27.9\%}（620/2,219）与 \textbf{39.0\%}（993/2,544）的专家条款被所有模型集体漏检，远高于 \texttt{Chat/IF} 的 \textbf{5.1\%}（30/592）。
+    \item \textbf{主要失败模式是系统性遗漏，而非显性幻觉。}除轻量化 MoE 模型 \texttt{GLM4.7-Flash}（平均幻觉率 4.0\%）外，其余 9 个稠密模型的平均幻觉率均维持在极低水平（0.4\%--1.5\%）。换言之，LLM 写出的评分条款本身大多言之有理，但它们普遍遗漏了专家最关心的深层实质约束。这直接导致即便在覆盖率最高的 \texttt{Chat/IF} 上，LLM 评分标准的偏好判别准确率也仅在 0.530--0.610 之间，与人类专家标准的 0.770 存在 16--24 个百分点的显著鸿沟。
+    \item \textbf{跨家族呈现出互补的领域专长。}Qwen 系列在通用指令遵循（\texttt{Chat/IF} 最高 0.650）上表现领先，而 \texttt{Mistral-24B} 尽管在 \texttt{Chat/IF} 上召回率仅为 0.540，却在全部三个专业领域（\texttt{Medical} 0.306、\texttt{Finance/Law} 0.344、\texttt{Research} 0.270）中均取得最高召回率。相比之下，在单一家族内部单纯扩大参数规模（如 Gemma-4 从 E2B 到 31B，或 Qwen3.5 从 4B 到 27B）或跨代迭代（Qwen3.5 $\to$ 3.8）所带来的平均召回增益均十分有限（$+0.010$ 至 $+0.018$）。
+\end{enumerate}
+
+---
+
+\subsection{发现二：同源评分标准共享盲区与非专家偏好，呈现严格的亲缘层级}
+\label{sec:finding2}
+
+既然单份评分标准只能覆盖约三分之一的专家要点，一个自然的问题是：通过多采样或调用同家族不同模型能否有效补齐盲区？表~\ref{tab:coverage_agreement} 与表~\ref{tab:content_agreement} 分别从\textbf{专家条款覆盖一致性}与\textbf{生成内容语义聚类一致性}两个正交视角给出了否定回答。
+
+\begin{table*}[t]
+\centering
+\caption{不同来源关系下专家条款覆盖的一致性（10 模型，跨 4 领域共 $n_q=471$ 题，家族平衡去均值，均值 $\pm$ 95\% 题目级自助法置信区间）。从左至右依次剥离随机一致与条款固有难度的影响。}
+\label{tab:coverage_agreement}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccc}
+\toprule
+\textbf{来源关系} & \textbf{典型模型对示例} & \textbf{\#Pairs} & \textbf{Shared-miss Jaccard$\uparrow$} & \textbf{Cohen's $\kappa\uparrow$} & \textbf{Difficulty-adj. corr.$\uparrow$} \\
+\midrule
+同模型重采样（Same Model） & Qwen3.5-27B \#1 vs.\ \#2 & 10 & 0.797 $\pm$ 0.010 & 0.580 $\pm$ 0.018 & $+$0.172 $\pm$ 0.018 \\
+同家族跨版本（Diff.\ Version） & Qwen3.5-27B vs.\ Qwen3.8-27B & 28 & 0.776 $\pm$ 0.011 & 0.554 $\pm$ 0.019 & $+$0.119 $\pm$ 0.012 \\
+同家族跨规模（Diff.\ Scale） & Qwen3.5-4B vs.\ Qwen3.5-27B & 24 & 0.768 $\pm$ 0.012 & 0.511 $\pm$ 0.019 & $+$0.043 $\pm$ 0.010 \\
+跨家族（Cross-Family） & Qwen3.5-27B vs.\ Gemma4-31B & 128 & \textbf{0.746 $\pm$ 0.012} & \textbf{0.463 $\pm$ 0.021} & \textbf{$-$0.056 $\pm$ 0.003} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{不同来源关系下生成评分标准语义内容的一致性（10 模型，\texttt{bge-m3} 相似度阈值 $\tau=0.80$，共 48,230 个全量语义簇与 40,966 个非专家语义簇，均值 $\pm$ 95\% 置信区间）。非专家簇指不包含任何人类专家条款的生成内容。}
+\label{tab:content_agreement}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+\multirow{2}{*}{\textbf{来源关系}} & \multicolumn{3}{c}{\textbf{全量语义簇（48,230 clusters）}} & \multicolumn{3}{c}{\textbf{非专家语义簇（40,966 clusters）}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+& Jaccard$\uparrow$ & $\kappa\uparrow$ & Prev.-adj.\ corr.$\uparrow$ & Jaccard$\uparrow$ & $\kappa\uparrow$ & Prev.-adj.\ corr.$\uparrow$ \\
+\midrule
+同模型重采样（Same Model） & 0.229 $\pm$ 0.010 & 0.308 $\pm$ 0.014 & $+$0.248 $\pm$ 0.010 & 0.216 $\pm$ 0.010 & 0.282 $\pm$ 0.012 & $+$0.242 $\pm$ 0.009 \\
+同家族跨版本（Diff.\ Version） & 0.148 $\pm$ 0.011 & 0.188 $\pm$ 0.016 & $+$0.157 $\pm$ 0.008 & 0.133 $\pm$ 0.010 & 0.156 $\pm$ 0.016 & $+$0.154 $\pm$ 0.008 \\
+同家族跨规模（Diff.\ Scale） & 0.107 $\pm$ 0.008 & 0.123 $\pm$ 0.013 & $+$0.074 $\pm$ 0.005 & 0.095 $\pm$ 0.008 & 0.094 $\pm$ 0.012 & $+$0.072 $\pm$ 0.005 \\
+跨家族（Cross-Family） & \textbf{0.055 $\pm$ 0.005} & \textbf{0.026 $\pm$ 0.009} & \textbf{$-$0.073 $\pm$ 0.002} & \textbf{0.047 $\pm$ 0.005} & \textbf{$-$0.002 $\pm$ 0.008} & \textbf{$-$0.071 $\pm$ 0.002} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\paragraph{覆盖盲区与非专家内容同步呈现严格的亲缘递减。}
+在剥离条款固有难度（Difficulty-adj.\ corr.）与簇普遍率（Prev.-adj.\ corr.）之后，两张表呈现出完全一致且 95\% 置信区间互不重叠的严格排序：
+\[
+\text{Same Model} \;>\; \text{Diff.\ Version} \;>\; \text{Diff.\ Scale} \;\gg\; \text{Cross-Family}.
+\]
+具体而言，同模型重采样在专家盲区上的去均值相关性高达 $+0.172$，在非专家语义簇上更达到 $+0.242$；即便跨代际迭代（如 Qwen3.5 $\to$ 3.6 $\to$ 3.8），同家族模型仍保持 $+0.119$（专家盲区）与 $+0.154$（非专家内容）的强正相关；唯独跨越模型家族后，相关性才骤降至负值（专家覆盖 $-0.056$，非专家内容 $-0.071$），且非专家簇的 Cohen's $\kappa$ 彻底归零（$-0.002 \pm 0.008$）。这一结果在 $\tau=0.75$ 与 $\tau=0.85$ 两个聚类阈值下保持完全一致。
+
+\paragraph{同家族共享了更高比例的非实质性噪声。}
+对全部 40,932 个成功解析的非专家语义簇进行四分类标注（合理补充 85.2\%、风格格式 6.7\%、空泛冗余 6.4\%、幻觉错误 1.7\%）后发现：在被至少两份标准共同写出的非专家簇中，\textbf{仅在同家族内部共享的簇}（$n=7,047$）包含 \textbf{15.1\%} 的非实质性或错误条目（风格格式 7.5\%、空泛冗余 6.6\%、幻觉错误 1.0\%），而\textbf{跨家族共同写出的簇}（$n=6,628$）中非实质性/错误比例降至 \textbf{14.0\%}（其中空泛冗余由 6.6\% 降至 5.4\%，合理补充占比提升至 86.0\%）。这意味着，同家族内的“高共识”不仅在盲区上高度重叠，还额外放大了家族特有的冗余与措辞偏好。
+
+---
+
+\subsection{发现三：交互矩阵中的一致性--有效性背离与归因分解}
+\label{sec:finding3}
+
+前两节分析了评分标准在静态文本层面的结构性相关；本节进一步考察当评分标准实际进入“优化--评估”闭环时，这种同源相关性如何扭曲评估结果。图~\ref{fig:matrix} 展示了 10 个矩阵模型与人类专家构成的 $11\times 11$ 压缩交叉诱导矩阵（对角格点 $(m,m)$ 仅平均同模型不同采样对 $s_1 \ne s_2$，严格剔除同一份标准自评自身的指令遵循格点 $i=j$）；图~\ref{fig:bias} 展示了跨领域质量校正残差 $S_{ij} - r^*(y_j)$ 的分布与家族块平衡层级；表~\ref{tab:matrix_validity} 给出了各来源关系下一致性与有效性的定量对比。
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig1_10models_merged.pdf}
+    \caption{10 模型与人类专家的 $11\times 11$ 压缩交叉诱导交互矩阵（Clean $a^*$ 版，$n_q=401$）。行表示作为评判器的评分标准，列表示固定 Responder 遵循对应评分标准诱导生成的回答（最底行为专家标准 $r^*$，最右列为无污染专家诱导回答 $a^*$）。虚线框标示同家族区块；对角线仅统计同模型异采样对（$s_1 \ne s_2$）。(a) 行内 z-score 原始得分；(b) 扣除评判器宽松度与专家质量 $r^*(y_j)$ 后的质量校正残差。}
+    \label{fig:matrix}
+\end{figure*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig2_10models_bias.pdf}
+    \caption{同源偏好的跨领域持久性与亲缘层级（Clean $a^*$ 版，$n_q=401$）。左图展示 4 个任务领域下质量校正残差 $S_{ij}-r^*(y_j)$ 的分布（Same-Source vs.\ Cross-Family，小点为单题均值，大点为模型对均值）；右图基于家族块平衡估计量在完全相同的纵轴指标上对比三类来源关系，并叠加标示同家族内部的跨规模（$\circ$）与跨版本（$\triangle$）子类，清晰分离出模型级偏置（Model Gap $= +0.248$）与家族级偏置（Family Gap $= +0.068$）。}
+    \label{fig:bias}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{交叉诱导矩阵中的一致性与有效性对比（10 矩阵模型，Clean $a^*$，$n_q=401$，均值 $\pm$ 95\% 题目级自助法置信区间）。\textbf{Mutual score} 为图~\ref{fig:matrix}(a) 中对应关系的行内 z-score 均值；\textbf{Adj.\ $\Delta$} 为图~\ref{fig:matrix}(b) 质量校正残差 $S_{ij}-r^*(y_j)$ 减去跨家族基准均值后的增量；\textbf{Consensus validity $\rho$} 为该关系同行共识均值 $\bar{S}_{\mathrm{peer}}(y_j)$ 与专家分 $r^*(y_j)$ 的题内 Spearman 秩相关均值；\textbf{Self-inflation} 为 $\bar{S}_{\mathrm{peer}}(y_j)-r^*(y_j)$ 的均值；\textbf{$a^*$ recognition} 为评判器给专家诱导回答 $a^*$ 打分高于 $y_j$ 的比例。一致性（左两列）与有效性（右三列）沿来源亲缘度呈现严格的反向单调变化。}
+\label{tab:matrix_validity}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+\multirow{2}{*}{\textbf{来源关系}} & \multicolumn{2}{c}{\textbf{互评一致性（Agreement）}} & \multicolumn{3}{c}{\textbf{专家有效性（Validity）}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+& Mutual score$\uparrow$ & Adj.\ $\Delta$ & Consensus validity $\rho\uparrow$ & Self-inflation$\downarrow$ & $a^*$ recognition$\uparrow$ \\
+\midrule
+同模型重采样（Same Model） & $+$0.251 $\pm$ 0.023 & $+$0.312 $\pm$ 0.028 & 0.111 $\pm$ 0.027 & $+$0.361 $\pm$ 0.024 & 0.138 $\pm$ 0.011 \\
+同家族跨版本（Diff.\ Version） & $+$0.078 $\pm$ 0.020 & $+$0.106 $\pm$ 0.031 & 0.219 $\pm$ 0.038 & $+$0.152 $\pm$ 0.025 & 0.173 $\pm$ 0.014 \\
+同家族跨规模（Diff.\ Scale） & $+$0.013 $\pm$ 0.018 & $+$0.062 $\pm$ 0.028 & 0.182 $\pm$ 0.035 & $+$0.112 $\pm$ 0.025 & 0.177 $\pm$ 0.014 \\
+跨家族（Cross-Family） & $-$0.072 $\pm$ 0.010 & 0.000 (ref.) & \textbf{0.274 $\pm$ 0.027} & \textbf{$+$0.056 $\pm$ 0.010} & \textbf{0.217 $\pm$ 0.014} \\
+\midrule
+参考基准：专家标准 $r^*$ & -- & -- & 1.000 & 0.000 & -- \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\paragraph{核心现象一：一致性与有效性严格反向背离。}
+图~\ref{fig:matrix}(b) 的残差热力图沿主对角线与同家族虚线块呈现醒目的暖色高分带，而跨家族区域则回落至中性或冷色。图~\ref{fig:bias} 进一步证实，这一同源高估现象在 4 个领域中无一例外地稳定存在，且在家族块平衡估计下呈现清晰的三级阶梯：同模型（$+0.364 \pm 0.034$）显著高于同家族（$+0.115 \pm 0.020$，含跨规模 $+0.112$、跨版本 $+0.155$），同家族又显著高于跨家族（$+0.048 \pm 0.019$）。
+
+更关键的是，表~\ref{tab:matrix_validity} 揭示了\textbf{一致性与有效性的严格背离}：随着评判器与优化目标的血缘距离拉远，互评一致性指标 \textit{Adj.\ $\Delta$} 从 $+0.312$ 单调骤降至 $0.000$，但全部三项专家有效性指标均单调改善——同行共识与专家打分 $r^*(y_j)$ 的 Spearman 相关性 $\rho$ 从 0.111 跃升至 \textbf{0.274}（提升 \textbf{2.5 倍}），自我膨胀（Self-inflation）从 $+0.361$ 压缩至 \textbf{$+$0.056}，对专家锚定回答 $a^*$ 的识别胜率从 0.138 提升至 \textbf{0.217}。这直接证伪了“互评高分即高质量”的直觉：同源高分实质上是共享偏好的循环自证。
+
+\paragraph{核心现象二：Clean $a^*$ 排查坐实 LLM 评分标准与人类专家的真实目标错位。}
+图~\ref{fig:matrix} 中最引人注目的现象之一是最右列 $a^*$ 在所有 LLM 评判器行中均呈现深冷色低分。在彻底修复专业领域负权重条款的提示词污染后（$a^*$ 正权重满足率达 90.3\%--96.4\%，专家行 $r^*(a^*)$ 呈现全图最高的亮黄色），LLM 评分标准赋予 $a^*$ 的原始通过率仍普遍\textbf{低于}模型诱导回答 $y_j$：\texttt{Chat/IF} 为 0.802 vs.\ 0.806（$-0.004$），\texttt{Medical} 为 0.776 vs.\ 0.819（$-0.044$），\texttt{Finance/Law} 为 0.765 vs.\ 0.851（$-0.086$），\texttt{Research} 为 0.883 vs.\ 0.906（$-0.023$）。这表明该低分并非实验构造伪影，而是真实的目标错位：即便回答已近乎完美地满足人类专家标准，只要它未迎合 LLM 评分标准普遍附加的非专家与风格偏好，就会在 LLM 评判体系中吃亏；只有跨家族评审才能最大程度缓解这种错判（$a^*$ 识别率由 0.138 升至 0.217）。
+
+\paragraph{核心现象三：逆块加权归因排除参数规模混杂，确证血缘主导作用。}
+在图~\ref{fig:matrix}(b) 的视觉观察中，\texttt{Gemma4-31B} 与三个 \texttt{Qwen-27B} 模型之间也存在一定的暖色交互，引发了一个重要的方法论检验：同源偏好究竟是由\textbf{模型/家族血缘}主导，还是部分由\textbf{参数规模相近}所驱动？为在不均衡模型池中实现无偏比较，我们在全部 $10\times 10$ 模型对上构造了三个非混杂特征——同模型指示量（\texttt{SameModel}）、同家族指示量（\texttt{SameFamily}）以及连续激活规模相似度（$\text{ScaleSim} = -|\log_2(\text{active\_scale}_i / \text{active\_scale}_j)|$，其中 MoE 模型 \texttt{GLM4.7-Flash} 取激活参数量 3B）——并执行逆家族块大小加权 WLS 与精确 Shapley $R^2$ 分解，结果列于表~\ref{tab:wls_shapley}。\footnote{同家族内的代际演进效应已在表~\ref{tab:coverage_agreement}--\ref{tab:matrix_validity} 及图~\ref{fig:bias} 中通过 Qwen-27B 单因素控制轴直接检验；鉴于多代际样本目前仅存在于单个家族内部且与 \texttt{SameModel}/\texttt{SameFamily} 存在严格嵌套关系，为避免共线性扭曲 Shapley 分解，此处不将其纳入多元回归。}
+
+\begin{table}[t]
+\centering
+\caption{质量校正残差的逆块加权 WLS 回归与精确 Shapley $R^2$ 分解（10 模型，按激活参数量编码，模型总解释度 $R^2 = 54.5\%$）。}
+\label{tab:wls_shapley}
+\begin{tabular}{lccc}
+\toprule
+\textbf{偏好归因维度} & \textbf{WLS 回归系数 $\beta$} & \textbf{精确 Shapley $R^2$} & \textbf{占总解释度比例} \\
+\midrule
+同模型身份（\texttt{SameModel}） & $+$0.2411 & 30.91\% & \textbf{56.7\%} \\
+同家族血缘（\texttt{SameFamily}） & $+$0.0727 & 19.36\% & \textbf{35.5\%} \\
+激活规模相似度（\texttt{ScaleSim}） & $-$0.0036 & 4.27\% & 7.8\% \\
+\midrule
+\textbf{三特征合计} & -- & \textbf{54.54\%} & \textbf{100.0\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+归因结果清晰地排除了规模混杂假说：在控制同模型与同家族效应后，激活规模相似度的偏回归系数几乎为零且略微为负（$\beta = -0.0036$），仅贡献总解释度的 7.8\%；而\textbf{同模型身份（56.7\%）与同家族血缘（35.5\%）合计解释了 92.2\% 的可解释同源偏好}。这从统计上证明，跨源评估的核心原则应当是\textbf{打破家族血缘}，而非简单地混搭不同参数规模的同家族模型。
+
+---
+
+\subsection{发现四：多源整合饱和曲线验证跨家族多样性显著优于同源堆叠}
+\label{sec:finding4}
+
+最后，我们在固定相同起始锚点（\texttt{Qwen3.5-27B \#1}）与同等生成预算（$N = 1, 2, \dots, 8$ 份评分标准）的条件下，直接比较三种扩展策略的累计专家条款覆盖率：（1）\textbf{同模型重采样（Same-Model）}，对锚点模型反复采样至 $K=8$；（2）\textbf{同家族扩展（Same-Family）}，依次纳入 Qwen 家族内不同版本与规模的模型；（3）\textbf{跨家族扩展（Cross-Family）}，优先依次引入 Mistral、Gemma-4、GLM 等异族模型。
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig3_saturation_curve.pdf}
+    \caption{不同多源扩展策略的专家条款累计覆盖率饱和曲线（$N=1\dots 8$，$n=469$ 题，全部策略共享相同起点 \texttt{Qwen3.5-27B \#1}）。左图为全 4 领域均值，右图为三大高专业门槛领域（Medical、Finance/Law、Research）均值。跨家族扩展在全部预算点上均显著领先，且仅用 2 份（4 份）跨家族标准即可超越 4 份（8 份）同模型重采样。}
+    \label{fig:saturation}
+\end{figure*}
+
+图~\ref{fig:saturation} 展示了跨全领域与三大专业领域的饱和曲线，结果呈现出压倒性的样本效率优势：
+\begin{itemize}
+    \item \textbf{跨家族扩展全面领先且饱和更晚。}在 $N=8$ 时，跨家族扩展的全领域专家覆盖率达到 \textbf{0.649}，显著高于同家族扩展的 \textbf{0.597}（$+5.2$ pp）与同模型重采样的 \textbf{0.538}（$+11.1$ pp）；在三大专业领域中，这一优势进一步放大为 \textbf{0.587} vs.\ \textbf{0.525} vs.\ \textbf{0.458}（领先同模型重采样达 $+12.9$ pp）。
+    \item \textbf{2$\times$ 至 4$\times$ 的等效预算节约。}仅需 \textbf{2 份跨家族评分标准}（全领域覆盖率 \textbf{0.484}），其专家覆盖率就已超过 \textbf{4 份同模型重采样}（\textbf{0.481}）；而 \textbf{4 份跨家族评分标准}（\textbf{0.547}）即可直接超越 \textbf{8 份同模型重采样}（\textbf{0.538}）。
+\end{itemize}
+
+综合以上四项发现，我们的实证研究确立了两条核心设计启示：第一，单一来源（乃至单一家族）自动生成的评分标准在专业领域存在不可忽视的覆盖盲区与同源循环偏置，高互评一致性并不代表高专家有效性；第二，跨家族多源整合既能以更低预算显著突破覆盖率天花板，又能通过异族交叉验证将共识有效性提升 2.5 倍并大幅抑制自我膨胀，从而为下一节提出的多源评分标准整合与交叉校验框架提供了坚实的实证基础。
