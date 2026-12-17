@@ -116,3 +116,16 @@
 2. **表 4（`tab:matrix_validity`）与实证笔误**：直接并入 $k=1$ 等同行数对照 $\rho_S$ 列（`0.114 → 0.150, +32%`），修正“全部三项严格单调”（注明 $\rho_S$ 在跨尺度处 `0.221 → 0.197`）与“不足三分之一”→“不足四成（3/8）”，收敛专业三域目标错位表述。
 3. **表 `tab:r2_sota` 与幽灵基线**：修正（C）面板误加粗 `0.534`（改加粗 `KnownFam` `0.543`/`0.351`），将 `Qwen3-32B-FP8` 准确限定为“独立于主裁判家族的第二裁判”；在（A）面板补齐 $n=356$ 纯 `P4` 行，在（B）面板正面讨论 `Rubricon-Qwen36`（`Pref 0.717` vs `P4 0.641`）的长度–精度权衡；删除未展示结果的幽灵基线（`Pool B / P2a / P2b / P3`）并统一交代样本量口径与 40/80 题前缀划分。
 4. **配对 Bootstrap 95% CI**：补入 14 模型池 $B=3$ 核心 `RhoNT` 增益的配对 Bootstrap 检验（`P4 vs P1-14m: +0.097 [+0.036,+0.162], p=0.002`；`vs P1-10m: +0.101, p<0.001`；`vs μ-Filter+P1: +0.078, p=0.002`；`vs KnownFam: +0.044, p=0.022`）。
+
+
+---
+
+## 方法与实验章节可读性重构（2026-12-18）
+
+基于无上下文独立读者/编辑子代理的可读性审计，按顶会演绎式叙事重构了 `sec_method_zh.tex`（并微调 `sec_empirical_zh.tex` 衔接）：
+1. **彻底清零内部代号与实验室简称**：`P4 → \textsc{StableCover}`、`P1 → \textsc{SetCover}`、`P1-U2 → \textsc{SetCover-Union}`、`μ-Filter+P1 → \textsc{RepFilter+SetCover}`、`Pool A → 10 模型核心子池`、`[q36,g31,m24] → 完整可读模型名`、`RhoNT/$a^*$NT → Rank $\rho_S$/$a^*$ Win\%`、`All4/W-Pro3 → Rec-All/WRec-Pro`、`Clean $a^*$ → 专家锚定回答 $a^*$`。
+2. **消除探索编年史与表格冲突**：
+   - 将 **14 模型 / 6 家族主池**提拔为实验第一张主表（§3.2 `tab:main_14models`），无缝承接第 1 节，彻底消除 `14→10→11→14` 的池子跳跃；
+   - 合并原两张口径冲突的 10 模型表为单一规范的同预算消融表（§3.3 `tab:ablation_10models`）；
+   - 将单模型多调用范式（MRRG/Rubricon，§3.4 `tab:sota_single_model`）与独立第二裁判（§3.6 `tab:second_judge`）拆分为职责单一的独立章节与表格；
+   - 显式建立实证→方法的双层桥接，并清理 `Limitations` 中的内部进度 TODO。
