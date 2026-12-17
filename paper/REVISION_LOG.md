@@ -48,3 +48,20 @@
 - **R0-6 ✅ 已修复**：§2.1 完整报告全部 5 类条款的重测复现率（含 `style_format 37.0%` 与 `generic_redundant 33.3%`）并讨论其边界；式 (3) `StableCover-Soft` 对 $(s_0, s_1)$ 对称化并明确参考集 $\mathcal{V}_q$ 经去重/模型逆密度平衡；去掉“零超参”过度表述。
 - **R0-7 ✅ 已修复**：补充全文样本量口径流转说明（551/488/471/469/401/360）；消除 $\rho$ 三重重载（$\rho_S$ 表 Spearman、$q_m^{(s)}(c)$ 表连续自复现度、$o_{m\to a}$ 表条件重叠率）；清除内部代号（`Oracle-d2a` $\to$ `Oracle-Cal`、`d5_pref` $\to$ `RubricBench 偏好评测集`）；修正表 2 CI 边界重叠、表 4 非严格单调、§1.5 “2×” 预算节约与“三角色解耦”措辞。
 - **R0-8 ⏳ 待 Round 2（需空闲 GPU / `ext14` 完成）**：14 模型 / 6 家族池复现、MRRG / Rubricon 同预算直接对比、人工双标 $\kappa$ 与第二跨家族独立裁判复验。
+
+
+---
+
+## Round 2 预备（2026-12-17）：零等待 CPU 补强、150 条人工盲评包与 GPU 脚本就绪
+
+### 本轮完成项（`metamind: r2_cpu_tasks.py`, `run_r2_14models.py`, `run_r2_mrrg_baseline.py`）
+1. **Task 2.4a（实证图 3 多起点随机顺序稳健性复验）**：
+   - 双起始锚点（`Qwen3.5-27B` & `Gemma4-31B`，$n_q=484$）× 随机跨家族排列及族内随机抽样（10 次平均）：即便包含弱模型 GLM，$N=3$ 时随机顺序跨家族仍领先同模型重采样 **+5.23 pp / +7.35 pp**（$N=4$ 达 **+7.09 pp / +9.52 pp**；剔除 GLM 后 $N=3$ 达 **+7.66 / +9.94 pp**），已写入 `sec_empirical_zh.tex` §1.5。
+2. **Task 2.4b（稳定废话模板模型对抗测试 + 最小跨源互证护栏）**：
+   - 注入每题稳定输出 $k_{\mathrm{adv}} \in \{3,5,10,15\}$ 条独有废话模板的合成模型时，朴素 `P4` 会被误导；加入极轻护栏（要求可复现核跨模型互证率 $\ge 10\%$，真实模型最低 23.0%，合成废话模型 0%）后 100% 免疫且对真实模型零影响，已写入 `sec_method_zh.tex` §3.4。
+3. **Task 2.3b（150 条双盲人工抽检包导出）**：
+   - 已导出至 `metamind:/sdb/wangyucheng/matrix_rubric/empirical_v1/outputs/round2_prep/`：
+     - `human_audit_100_expert_match_BLIND.csv`（100 条 4 域分层专家匹配盲评）+ 密封真值 `KEY.json`
+     - `human_audit_50_astar_pairs_BLIND.csv`（50 对专业三域 $a^*$ vs $y_j$ 盲评）+ 密封真值 `KEY.json`
+4. **Task 2.1 & 2.2 脚本就绪**：
+   - 已在 `metamind` 写好 `run_r2_14models.py`（14 模型 / 6 家族全量 `bge-m3` 聚类 + Offline 主表）与 `run_r2_mrrg_baseline.py`（`mistral24b` & `qwen38-27b` 3 角色 MRRG 基线），待 `ext14` 释放空闲 GPU 后即可一键执行。
