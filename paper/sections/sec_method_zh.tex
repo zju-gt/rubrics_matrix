@@ -5,7 +5,7 @@
 \[
 \text{Error}\big(R_m^{(s)}(q)\big) \;\sim\; \underbrace{\text{共有盲区}}_{\text{模型池共同漏检，界定覆盖上限}} \;+\; \underbrace{\text{来源特有偏置与盲区}}_{\text{沿模型/家族血缘高度相关}} \;+\; \underbrace{\text{单次采样噪声}}_{\text{随机幻觉与波动}}。
 \]
-这一分解直接指出了现有多视角聚合算子的结构性权衡：（1）\textbf{同源并集}（如同模型重采样）无法打破来源特有盲区，且会累积采样噪声；（2）\textbf{跨源交集}（如 ConRub-Med 的共识门槛）虽能压低幻觉，但在集合论上必然抹杀仅由单一家族提出的互补实质条款；（3）\textbf{无权跨源并集}虽能提升召回，却容易偏爱条数多、噪声高或幻觉频发的离群弱模型。
+这一分解直接指出了现有多视角聚合算子的结构性权衡：（1）\textbf{同源并集}（如同模型重采样）无法打破来源特有盲区，且会累积采样噪声；（2）\textbf{跨源一致交集}（仅保留全体模型一致同意的条款）虽能压低幻觉，但在集合论上必然抹杀仅由单一家族提出的互补实质条款；（3）\textbf{无权跨源并集}虽能提升召回，却容易偏爱条数多、噪声高或幻觉频发的离群弱模型。
 
 基于这一观察，我们提出无需训练、无需专家标注且无需显式家族/规模标签的多源选源与组装方法 \textsc{StableCover}（\textbf{同源交集滤噪 $\times$ 跨源并集补缺}），支持\textbf{离线画像（Offline）}与\textbf{在线冷启动（Online）}两种运行模式。
 
@@ -99,33 +99,37 @@ g_{\mathrm{UCB}}(m \mid S) \;=\; \tilde{\mu}_m(t) \cdot \prod_{a \in S} \Big(1 -
 所有表格使用统一指标体系：
 \begin{itemize}
     \item \textbf{覆盖与质量}：四域等权专家条款召回率（\textbf{Rec-All}）、专业三域召回率（\textbf{Rec-Pro}）、按专家条款绝对权重 $|w|$ 加权的召回率（\textbf{WRec-All / WRec-Pro}）；非专家簇噪声率（\textbf{Noise\%}，指空泛冗余+风格格式+幻觉错误三类合计）与显性幻觉率（\textbf{Hall\%}）。
-    \item \textbf{下游效度}：（1）\texttt{Chat/IF} RubricBench 人类偏好对准确率（\textbf{Pref}）；（2）专业三域上，采用一套\textbf{固定共同非头部回答池}（取自 5--6 个非头部/独立模型的 $s_1$ 诱导回答，10 模型子池含 \texttt{Qwen3.5-4B/9B/27B-Think}、\texttt{Gemma4-E2B/E4B}、\texttt{GLM4.7-Flash}，14 模型主池取其中 5 个池内模型；消除不同方法间的候选池漂移，注：\textsc{SetCover} 类基线选入的 \texttt{Gemma4-E2B}/\texttt{GLM4.7-Flash} 位于该池中，但全体方法在完全相同的回答集上统一排序），计算专家排序 Spearman 相关性（\textbf{Rank $\rho_S$}）与专家锚定回答 $a^*$ 识别胜率（\textbf{$a^*$ Win\%}）。对于严格交集与多数票基线，\textbf{Pref} 按真正交集/多数票保留的去重条款重算（空标准记平局 0.5），未在矩阵重评的项记 ``--''。
+    \item \textbf{下游效度}：（1）\texttt{Chat/IF} RubricBench 人类偏好对准确率（\textbf{Pref}）；（2）专业三域上，采用一套\textbf{固定共同非头部回答池}（取自 5--6 个非头部/独立模型的 $s_1$ 诱导回答，10 模型子池含 \texttt{Qwen3.5-4B/9B/27B-Think}、\texttt{Gemma4-E2B/E4B}、\texttt{GLM4.7-Flash}，14 模型主池取其中 5 个池内模型；消除不同方法间的候选池漂移，注：无复现过滤消融选入的 \texttt{Gemma4-E2B}/\texttt{GLM4.7-Flash} 位于该池中，但全体方法在完全相同的回答集上统一排序），计算专家排序 Spearman 相关性（\textbf{Rank $\rho_S$}）与专家锚定回答 $a^*$ 识别胜率（\textbf{$a^*$ Win\%}）。对于严格交集与多数票基线，\textbf{Pref} 按真正交集/多数票保留的去重条款重算（空标准记平局 0.5），未在矩阵重评的项记 ``--''。
 \end{itemize}
 
-\paragraph{对比基线。}
-包括：（1）\textbf{单模型与同源重采样}：最强单模型（\texttt{Mistral-24B} / \texttt{Qwen3.8-27B}）及同模型多次采样（\textbf{Same-Model} $\times B$）；（2）\textbf{跨源共识消融}：3/3 严格交集（仿 ConRub-Med 交集门槛）与软多数票（\textbf{MajVote}，$\ge 2/B$）；（3）\textbf{随机与元信息先验}：\textbf{Random-Pool}、按激活参数挑最大 $B$ 个模型的 \textbf{Largest-$B$ (Active)}、以及同时利用显式家族与激活参数先验的 \textbf{OracleFam-TopActive}；（4）\textbf{无标签覆盖消融}：单次采样最大覆盖 \textbf{\textsc{SetCover}}（$80\times 1$）、同预算同源并集 \textbf{\textsc{SetCover-Union}}（$40\times 2, s_0\cup s_1$）、先按单模型复现率 $\bar{r}_m$ 剔除低复现弱模型再运行覆盖的 \textbf{\textsc{RepFilter+SetCover}}；（5）\textbf{单模型多调用范式}：多角色提示（MRRG 风格）与迭代精炼（Rubricon 风格）；（6）\textbf{监督上界参考}：在校准集上直接以专家召回率选源的 \textbf{Oracle-Cal}。
+\paragraph{对比基线与消融变体。}
+为清晰区分外部对照与本文方法自身的组件贡献，我们将全部对比对象分为四类：（1）\textbf{启发式与元信息先验基线}：\textbf{Random-Pool}（随机选 $B$ 个模型）、\textbf{Largest-$B$ (Active)}（按激活参数量挑最大 $B$ 个模型）、\textbf{OracleFam-TopActive}（假设已知模型家族与激活参数标签，每家族选最大激活参数模型）；（2）\textbf{单源与跨源共识算子对照}：最强单模型（\texttt{Mistral-24B}）、同模型重采样（\textbf{Same-Model} $\times B$）、跨源 3/3 一致交集算子（\textbf{Cross-Source Intersect}）与软多数票（\textbf{MajVote}，$\ge 2/B$）；（3）\textbf{\textsc{StableCover} 机制消融}：\textbf{w/o Repro.\ Filter}（去掉同源复现过滤，仅在单次采样 $s_0$ 上做 $80\times 1$ 最大覆盖）、\textbf{w/ Within-Source Union}（将内层同源交集 $s_0\cap s_1$ 替换为并集 $s_0\cup s_1$，$40\times 2$）、\textbf{w/ Scalar RepFilter Only}（仅按标量复现率 $\bar{r}_m$ 剔除弱模型后运行原始 $s_0$ 覆盖，而非将可复现核嵌入覆盖目标）；（4）\textbf{同预算单模型多调用范式与监督参考}：多角色提示（\textbf{Multi-Role Prompting}）、单模型迭代自精炼（\textbf{Iterative Self-Refinement}）及校准集监督上界（\textbf{Oracle-Cal}）。
 
 \subsection{主实验：14 模型 / 6 家族全量池选源性能}
 \label{sec:exp_main_14m}
 
-表~\ref{tab:main_14models} 展示了与第~\ref{sec:empirical} 节完全一致的 14 模型 / 6 家族全量池上、主预算 $B=3$（10 折严格匹配校准预算 $40\times 2$ vs.\ $80\times 1$）的全指标对比。该异构池同时包含高噪声模型（\texttt{Llama-3.1-8B} 噪声 36.25\%、\texttt{Mistral-Nemo-12B} 噪声 18.80\%）与高幻觉弱模型（\texttt{MiMo-7B-SFT} 幻觉 3.90\%、\texttt{GLM4.7-Flash} 幻觉 4.35\%），形成了严苛的无监督选源考验：
+表~\ref{tab:main_14models} 展示了与第~\ref{sec:empirical} 节完全一致的 14 模型 / 6 家族全量池上、主预算 $B=3$（10 折严格匹配校准预算 $40\times 2$ vs.\ $80\times 1$）的对比结果。表内按\textbf{启发式/先验基线 $\to$ \textsc{StableCover} 机制消融 $\to$ 本文完整方法}三段分组呈现，以清晰揭示“原始覆盖率陷阱”与同源交集滤噪的因果作用：
 
 \begin{table*}[t]
 \centering
-\caption{14 模型 / 6 家族主池选源性能对比（$B=3$，$n_q=448$，10 折严格匹配校准预算 $40\times 2$ vs.\ $80\times 1$）。无复现过滤的 \textsc{SetCover} 被高噪/高幻觉模型劫持，下游质量大幅退化；\textsc{StableCover} 零监督在 Hall\%、Pref、Rank $\rho_S$ 与 $a^*$ Win\% 四项指标上均取得离线最优（Rank $\rho_S$ 相对 \textsc{SetCover} 与 OracleFam 均统计显著，$p \le 0.022$）。}
+\caption{14 模型 / 6 家族主池选源性能与机制消融（$B=3$，$n_q=448$，10 折严格匹配校准预算 $40\times 2$ vs.\ $80\times 1$）。表内按“先验基线 / 本文消融 / 本文完整方法”分组：去掉同源交集过滤（\texttt{w/o Repro.\ Filter} 或 \texttt{w/ Within-Source Union}）虽推高表面召回，却因被高噪/高幻觉模型劫持导致下游质量跌破随机基线；完整 \textsc{StableCover} 在 Hall\%、Pref、Rank $\rho_S$ 与 $a^*$ Win\% 四项指标上均取得离线最优（Rank $\rho_S$ 相对消融与 OracleFam 均统计显著，$p \le 0.022$）。}
 \label{tab:main_14models}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lccccccc}
 \toprule
 \textbf{方法（14 模型 / 6 家族，$B=3$）} & \textbf{Rec-All$\uparrow$} & \textbf{WRec-Pro$\uparrow$} & \textbf{Noise\%$\downarrow$} & \textbf{Hall\%$\downarrow$} & \textbf{Pref$\uparrow$} & \textbf{Rank $\rho_S\uparrow$} & \textbf{$a^*$ Win\%$\uparrow$} \\
 \midrule
+\multicolumn{8}{l}{\textit{启发式与元信息先验基线（Heuristic \& Metadata-Prior Baselines）}} \\
 Random-Pool & 0.495 & 0.423 & 15.90\% & 1.49\% & 0.605 & 0.226 & 0.391 \\
-Largest-$B$ (Active)（参数先验） & 0.486 & 0.409 & \textbf{11.28\%} & 0.86\% & 0.587 & 0.277 & 0.412 \\
+Largest-$B$ (Active)（仅参数先验） & 0.486 & 0.409 & \textbf{11.28\%} & 0.86\% & 0.587 & 0.277 & 0.412 \\
 OracleFam-TopActive（家族+参数先验） & 0.536 & 0.461 & 12.09\% & 0.74\% & 0.555 & 0.268 & 0.416 \\
-\textsc{SetCover} ($80\times 1$) & \textbf{0.545} & \textbf{0.472} & 20.37\% & 1.85\% & 0.559 & 0.212 & 0.406 \\
-\textsc{SetCover-Union} ($40\times 2, s_0\cup s_1$) & 0.540 & 0.468 & 21.26\% & 1.95\% & 0.557 & 0.209 & 0.405 \\
-\textbf{\textsc{StableCover} ($40\times 2$)} & 0.531 & 0.462 & 13.06\% & \textbf{0.62\%} & \textbf{0.615} & \textbf{0.295} & \textbf{0.433} \\
 \midrule
+\multicolumn{8}{l}{\textit{\textsc{StableCover} 机制消融（Ablations，均严格对齐校准调用预算）}} \\
+\textsc{StableCover} w/o Repro.\ Filter ($s_0, 80\times 1$) & \textbf{0.545} & \textbf{0.472} & 20.37\% & 1.85\% & 0.559 & 0.212 & 0.406 \\
+\textsc{StableCover} w/ Within-Source Union ($s_0\cup s_1, 40\times 2$) & 0.540 & 0.468 & 21.26\% & 1.95\% & 0.557 & 0.209 & 0.405 \\
+\midrule
+\multicolumn{8}{l}{\textit{本文完整方法（Ours）}} \\
+\textbf{\textsc{StableCover} (Offline, $40\times 2$)} & 0.531 & 0.462 & 13.06\% & \textbf{0.62\%} & \textbf{0.615} & \textbf{0.295} & \textbf{0.433} \\
 \textsc{Online-StableCover-UCB}（0 预校准，3 次/题） & 0.503 & 0.435 & 14.48\% & 0.87\% & \textbf{0.625} & -- & -- \\
 \bottomrule
 \end{tabular}%
@@ -133,19 +137,19 @@ OracleFam-TopActive（家族+参数先验） & 0.536 & 0.461 & 12.09\% & 0.74\% 
 \end{table*}
 
 \begin{itemize}
-    \item \textbf{无复现过滤的最大覆盖（\textsc{SetCover}）在异构池上发生系统性质量退化。}\textsc{SetCover}（$80\times 1$）在 9/10 折中被高噪声的 \texttt{Llama-3.1-8B} 与高幻觉的 \texttt{MiMo-7B-SFT} 劫持（因大量随机条款虚高单次并集基数），导致 Noise\% 飙升至 20.37\%、Hall\% 升至 1.85\%，下游 Pref 与 Rank $\rho_S$ 分别跌至 0.559 与 0.212。即便拥有显式家族标签的 \texttt{OracleFam-TopActive}，也因无法区分同家族内版本稳定性（默认选入复现率仅 31.6\% 的 \texttt{Qwen3.8-27B}）使 Pref 降至 0.555。
-    \item \textbf{\textsc{StableCover} 零监督自动避开高噪/高幻觉陷阱，下游排序增益显著。}\textsc{StableCover} 在 8/10 折稳定选出跨家族组合 \texttt{[Gemma4-31B, Mistral-24B, Qwen3.6-27B]}，在 \textbf{Hall\%（0.62\%，仅为 \textsc{SetCover} 的 $1/3$）、Pref（0.615）、Rank $\rho_S$（0.295）与 $a^*$ Win\%（0.433）} 四项质量与下游指标上均取得离线最优（需说明：Rec-All 0.531 与 Noise\% 13.06\% 分别略逊于 \textsc{SetCover} 0.545 与 Largest-$B$ 11.28\%）。题目级配对 Bootstrap 检验（2,000 次重采样）证实，\textsc{StableCover} 在 \textbf{Rank $\rho_S$} 上的增益全部统计显著：相对 \textsc{SetCover} 为 $+0.097$（95\% CI $[+0.036, +0.162], p=0.002$），相对 10 模型池 \textsc{SetCover} 组合为 $+0.101$（$[+0.040, +0.165], p<0.001$），相对 \textsc{RepFilter+SetCover} 为 $+0.078$（$[+0.028, +0.127], p=0.002$），相对 \texttt{OracleFam-TopActive} 为 $+0.044$（$[+0.005, +0.083], p=0.022$）；Pref（$n=89$ 二值偏好对）呈一致正向趋势（$+3.4$ 至 $+6.2$ pp），但受限于样本量 95\% CI 跨零。
+    \item \textbf{消融揭示“原始覆盖率陷阱”：无复现过滤时下游质量跌破随机基线。}该 14 模型池混杂了高噪声模型（\texttt{Llama-3.1-8B} 噪声 36.25\%、\texttt{Mistral-Nemo-12B} 噪声 18.80\%）与高幻觉弱模型（\texttt{MiMo-7B-SFT} 幻觉 3.90\%、\texttt{GLM4.7-Flash} 幻觉 4.35\%）。一旦移除同源复现过滤（\texttt{w/o Repro.\ Filter}），算法在 9/10 折中被 \texttt{Llama-3.1-8B} 与 \texttt{MiMo-7B-SFT} 劫持——其大量随机条款虚高了单次并集基数（Rec-All 升至 0.545），却使 Noise\% 飙升至 20.37\%、Hall\% 升至 1.85\%，下游 Pref（0.559）与 Rank $\rho_S$（0.212）反而不如随机基线（0.605 / 0.226）。若将同源双采样改为并集（\texttt{w/ Within-Source Union}），噪声劫持进一步恶化（Noise\% 21.26\%、Hall\% 1.95\%）。即便使用显式家族标签的 \texttt{OracleFam-TopActive}，也因无法区分同家族版本稳定性（默认选入复现率仅 31.6\% 的 \texttt{Qwen3.8-27B}）使 Pref 降至 0.555。
+    \item \textbf{完整 \textsc{StableCover} 打破陷阱并取得显著下游排序增益。}引入同源交集核后，\textsc{StableCover} 在零监督、零家族标签下 8/10 折稳定选出跨家族组合 \texttt{[Gemma4-31B, Mistral-24B, Qwen3.6-27B]}，在保持高召回（Rec-All 0.531，较随机与参数先验提升 +3.6 至 +4.5 pp）的同时，在 \textbf{Hall\%（0.62\%，仅为无过滤消融的 $1/3$）、Pref（0.615）、Rank $\rho_S$（0.295）与 $a^*$ Win\%（0.433）} 四项指标上全部取得离线最优。题目级配对 Bootstrap 检验（2,000 次重采样）证实，\textsc{StableCover} 在 \textbf{Rank $\rho_S$} 上的增益全部统计显著：相对 14 模型 \texttt{w/o Repro.\ Filter} 为 $+0.097$（95\% CI $[+0.036, +0.162], p=0.002$），相对 10 模型 \texttt{w/o Repro.\ Filter} 为 $+0.101$（$[+0.040, +0.165], p<0.001$），相对 \texttt{w/ Scalar RepFilter Only} 为 $+0.078$（$[+0.028, +0.127], p=0.002$），相对 \texttt{OracleFam-TopActive} 为 $+0.044$（$[+0.005, +0.083], p=0.022$）；Pref（$n=89$ 二值偏好对）呈一致正向趋势（$+3.4$ 至 $+6.2$ pp），受限于样本量 95\% CI 跨零。
     \item \textbf{跨预算稳健性与在线表现。}在 14 模型池的 $B \in \{2, 4, 5\}$ 扩展预算下，\textsc{StableCover} 全程保持最低 Hall\%（0.66\%--0.72\%）与最高 Rank $\rho_S$（0.272--0.289）；零前置校准的 \textsc{Online-StableCover-UCB}（严格 3 次/题）同样取得 Pref 0.625、Hall\% 0.87\%。
 \end{itemize}
 
-\subsection{多预算扩展与机制归因消融（10 模型核心子池）}
+\subsection{多预算扩展与细粒度机制消融（10 模型核心子池）}
 \label{sec:exp_ablation_10m}
 
-为剥离校准预算差异并检验“同源可复现核”究竟是仅仅剔除了极弱模型还是真正发挥了细粒度选源作用，表~\ref{tab:ablation_10models} 在 10 模型核心子池（$n_q=488$，留出 408 题）上严格对齐 800 次总校准调用量（$40\times 2$ vs.\ $80\times 1$），覆盖 $B \in \{2, 3, 4\}$ 并附无校准参考基线。
+为剥离校准预算差异并进一步检验“同源可复现核”究竟只是粗粒度剔除了极弱模型，还是真正提供了细粒度选源增益，表~\ref{tab:ablation_10models} 在 10 模型核心子池（$n_q=488$，留出 408 题）上严格对齐 800 次总校准调用量（$40\times 2$ vs.\ $80\times 1$），覆盖 $B \in \{2, 3, 4\}$，并在 $B=3$ 中分层列出单源/共识算子、先验基线、机制消融与监督参考。
 
 \begin{table*}[t]
 \centering
-\caption{10 模型核心子池的多预算对照与机制归因消融（严格对齐 800 次校准调用，$B\in\{2,3,4\}$，10 折共享 408 题留出集）。$B=3$ 顶部附单模型、同模型重采样、跨源交集及监督参考 \texttt{Oracle-Cal}（未在固定回答池重评或无对应统计的项标 ``--''）。}
+\caption{10 模型核心子池的多预算对照与细粒度机制消融（严格对齐 800 次校准调用，$B\in\{2,3,4\}$，10 折共享 408 题留出集）。注：$B=4$ 下 \texttt{w/o Repro.\ Filter} 与 \texttt{w/ Within-Source Union} 在各折收敛至完全相同的 4 模型子集，故指标一致；未在固定回答池重评的项标 ``--''。}
 \label{tab:ablation_10models}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{llcccccccc}
@@ -155,31 +159,31 @@ OracleFam-TopActive（家族+参数先验） & 0.536 & 0.461 & 12.09\% & 0.74\% 
 \multirow{5}{*}{$B=2$}
  & Largest-$B$ (Active) & 0.440 & 0.459 & 0.369 & \textbf{11.79\%} & 1.07\% & 0.562 & 0.223 & 0.371 \\
  & OracleFam-TopActive & 0.440 & 0.459 & 0.369 & \textbf{11.79\%} & 1.07\% & 0.562 & 0.223 & 0.371 \\
- & \textsc{SetCover} ($80\times 1$) & \textbf{0.484} & \textbf{0.502} & \textbf{0.415} & 19.72\% & 1.38\% & 0.588 & 0.229 & 0.388 \\
- & \textsc{SetCover-Union} ($40\times 2$) & 0.464 & 0.483 & 0.398 & 17.51\% & 2.66\% & 0.525 & 0.219 & 0.362 \\
- & \textbf{\textsc{StableCover} ($40\times 2$)} & 0.451 & 0.469 & 0.384 & 12.14\% & \textbf{0.83\%} & \textbf{0.594} & \textbf{0.251} & \textbf{0.390} \\
+ & \textsc{StableCover} w/o Repro.\ Filter ($80\times 1$) & \textbf{0.484} & \textbf{0.502} & \textbf{0.415} & 19.72\% & 1.38\% & 0.588 & 0.229 & 0.388 \\
+ & \textsc{StableCover} w/ Within-Source Union ($40\times 2$) & 0.464 & 0.483 & 0.398 & 17.51\% & 2.66\% & 0.525 & 0.219 & 0.362 \\
+ & \textbf{\textsc{StableCover} (Ours, $40\times 2$)} & 0.451 & 0.469 & 0.384 & 12.14\% & \textbf{0.83\%} & \textbf{0.594} & \textbf{0.251} & \textbf{0.390} \\
 \midrule
 \multirow{12}{*}{$B=3$}
- & Single (\texttt{Mistral-24B}, $B=1$) & 0.377 & -- & 0.312 & 17.02\% & 0.81\% & 0.555 & -- & -- \\
- & Same-Model (\texttt{Qwen3.5-27B} $\times 3$) & 0.466 & -- & 0.360 & -- & -- & -- & -- & -- \\
- & Same-Model (\texttt{Gemma4-31B} $\times 3$) & 0.437 & -- & 0.357 & -- & -- & -- & -- & -- \\
- & 3/3 跨源交集（仿 ConRub-Med） & 0.145 & -- & 0.094 & 12.34\% & \textbf{0.53\%} & 0.500 & -- & -- \\
- & MajVote ($\ge 2/3$, 真正多数票条款) & 0.335 & 0.352 & 0.271 & \textbf{9.86\%} & 0.64\% & 0.515 & -- & -- \\
- & Largest-$B$ (Active) & 0.502 & 0.520 & 0.430 & 12.86\% & 0.95\% & 0.584 & 0.255 & 0.376 \\
- & OracleFam-TopActive & \textbf{0.546} & \textbf{0.562} & \textbf{0.475} & 13.92\% & 0.91\% & 0.554 & 0.254 & 0.399 \\
- & \textsc{SetCover} ($80\times 1$) & 0.543 & 0.559 & 0.472 & 18.32\% & 1.20\% & 0.571 & 0.242 & 0.391 \\
- & \textsc{SetCover-Union} ($40\times 2$) & 0.530 & 0.545 & 0.461 & 15.82\% & 2.16\% & 0.560 & 0.237 & 0.386 \\
- & \textsc{RepFilter+SetCover}（先剔弱模型） & 0.545 & 0.560 & 0.474 & 18.60\% & 1.10\% & 0.571 & 0.242 & 0.392 \\
- & \textbf{\textsc{StableCover} ($40\times 2$)} & 0.539 & 0.555 & \textbf{0.475} & 14.93\% & 0.83\% & \textbf{0.605} & \textbf{0.259} & \textbf{0.406} \\
- & \textit{参考：Oracle-Cal（监督选源，80 题）} & \textit{0.544} & -- & \textit{0.455} & \textit{17.07\%} & \textit{0.93\%} & \textit{0.612} & -- & -- \\
+ & \textit{[单源]} Single (\texttt{Mistral-24B}, $B=1$) & 0.377 & -- & 0.312 & 17.02\% & 0.81\% & 0.555 & -- & -- \\
+ & \textit{[单源]} Same-Model (\texttt{Qwen3.5-27B} $\times 3$) & 0.466 & -- & 0.360 & -- & -- & -- & -- & -- \\
+ & \textit{[单源]} Same-Model (\texttt{Gemma4-31B} $\times 3$) & 0.437 & -- & 0.357 & -- & -- & -- & -- & -- \\
+ & \textit{[共识]} Cross-Source Intersect (3/3 交集算子) & 0.145 & -- & 0.094 & 12.34\% & \textbf{0.53\%} & 0.500 & -- & -- \\
+ & \textit{[共识]} MajVote ($\ge 2/3$, 真正多数票条款) & 0.335 & 0.352 & 0.271 & \textbf{9.86\%} & 0.64\% & 0.515 & -- & -- \\
+ & \textit{[先验]} Largest-$B$ (Active) & 0.502 & 0.520 & 0.430 & 12.86\% & 0.95\% & 0.584 & 0.255 & 0.376 \\
+ & \textit{[先验]} OracleFam-TopActive & \textbf{0.546} & \textbf{0.562} & \textbf{0.475} & 13.92\% & 0.91\% & 0.554 & 0.254 & 0.399 \\
+ & \textit{[消融]} \textsc{StableCover} w/o Repro.\ Filter ($80\times 1$) & 0.543 & 0.559 & 0.472 & 18.32\% & 1.20\% & 0.571 & 0.242 & 0.391 \\
+ & \textit{[消融]} \textsc{StableCover} w/ Within-Source Union ($40\times 2$) & 0.530 & 0.545 & 0.461 & 15.82\% & 2.16\% & 0.560 & 0.237 & 0.386 \\
+ & \textit{[消融]} \textsc{StableCover} w/ Scalar RepFilter Only & 0.545 & 0.560 & 0.474 & 18.60\% & 1.10\% & 0.571 & 0.242 & 0.392 \\
+ & \textbf{[本文] \textsc{StableCover} (Ours, $40\times 2$)} & 0.539 & 0.555 & \textbf{0.475} & 14.93\% & 0.83\% & \textbf{0.605} & \textbf{0.259} & \textbf{0.406} \\
+ & \textit{[参考] Oracle-Cal（监督选源，80 题）} & \textit{0.544} & -- & \textit{0.455} & \textit{17.07\%} & \textit{0.93\%} & \textit{0.612} & -- & -- \\
 \midrule
 \multirow{6}{*}{$B=4$}
  & Largest-$B$ (Active) & 0.529 & 0.547 & 0.459 & \textbf{13.15\%} & 0.92\% & \textbf{0.617} & 0.239 & 0.368 \\
  & OracleFam-TopActive & 0.568 & 0.584 & 0.501 & 14.51\% & 1.86\% & 0.535 & 0.247 & 0.384 \\
- & \textsc{SetCover} ($80\times 1$) & 0.569 & 0.584 & 0.499 & 18.10\% & 1.94\% & 0.534 & 0.238 & 0.371 \\
- & \textsc{SetCover-Union} ($40\times 2$) & 0.569 & 0.584 & 0.499 & 18.10\% & 1.94\% & 0.534 & 0.238 & 0.371 \\
- & \textsc{RepFilter+SetCover}（先剔弱模型） & \textbf{0.580} & \textbf{0.594} & \textbf{0.512} & 18.09\% & 1.04\% & 0.587 & \textbf{0.266} & 0.376 \\
- & \textbf{\textsc{StableCover} ($40\times 2$)} & 0.577 & 0.593 & \textbf{0.512} & 17.09\% & \textbf{0.91\%} & 0.590 & 0.262 & \textbf{0.399} \\
+ & \textsc{StableCover} w/o Repro.\ Filter ($80\times 1$) & 0.569 & 0.584 & 0.499 & 18.10\% & 1.94\% & 0.534 & 0.238 & 0.371 \\
+ & \textsc{StableCover} w/ Within-Source Union ($40\times 2$) & 0.569 & 0.584 & 0.499 & 18.10\% & 1.94\% & 0.534 & 0.238 & 0.371 \\
+ & \textsc{StableCover} w/ Scalar RepFilter Only & \textbf{0.580} & \textbf{0.594} & \textbf{0.512} & 18.09\% & 1.04\% & 0.587 & \textbf{0.266} & 0.376 \\
+ & \textbf{\textsc{StableCover} (Ours, $40\times 2$)} & 0.577 & 0.593 & \textbf{0.512} & 17.09\% & \textbf{0.91\%} & 0.590 & 0.262 & \textbf{0.399} \\
 \bottomrule
 \end{tabular}%
 }
@@ -187,36 +191,36 @@ OracleFam-TopActive（家族+参数先验） & 0.536 & 0.461 & 12.09\% & 0.74\% 
 
 综合表~\ref{tab:ablation_10models}，实验呈现出四项核心结论与诚实权衡：
 \begin{enumerate}
-    \item \textbf{显著优于同模型重采样与跨源交集。}在 $B=3$ 下，\textsc{StableCover} 相对同模型重采样在 Rec-All 上领先 \textbf{+7.3 至 +10.2 pp}（配对 Bootstrap 2,000 次重采样，$p < 0.001$）。跨源 3/3 交集与 MajVote（$\ge 2/3$）在 $\tau=0.80$ 下导致 103/103 与 61/103 道 \texttt{Chat/IF} 题出现空标准（召回暴跌至 0.145 与 0.335），印证了跨源交集对互补条款的过度剪枝。
-    \item \textbf{机制归因消融证明可复现核并非仅在“剔除弱模型”。}即使先用单模型复现率 $\bar{r}_m$ 彻底剔除 \texttt{GLM4.7-Flash} 再运行无权集合覆盖（\textsc{RepFilter+SetCover}），在 $B=3$ 时其仍 10/10 选入条数多但较噪的 \texttt{Gemma4-E2B}（Noise\% 18.60\%、Hall\% 1.10\%、Pref 0.571、Rank $\rho_S$ 0.242）；而 \textsc{StableCover} 将可复现核嵌入覆盖目标后 9/10 自动选出 \texttt{Gemma4-31B}，将 Noise\% 降低 3.67 pp（14.93\%）、Hall\% 降至 0.83\%，并同步提升 Pref（0.605）、Rank $\rho_S$（0.259）与 $a^*$ Win\%（0.406）。同预算同源并集（\textsc{SetCover-Union}）则放大随机幻觉，10/10 误选 GLM（Hall\% 2.16\%）。
-    \item \textbf{真正语义去重单份 rubric 评分保持优势。}在 RubricBench \texttt{Chat/IF} 上将选中模型的逐条评分按 \texttt{bge-m3} 语义簇真正去重（每唯一簇仅计 1 次）后，\textsc{StableCover} 的偏好准确率为 \textbf{0.597}，高于 \texttt{OracleFam-TopActive}（0.578）与 \textsc{SetCover}（0.568）。
-    \item \textbf{随预算与指标的客观权衡。}（a）$B=2$ 时 \textsc{StableCover} 召回略低于 \textsc{SetCover}（$-3.3$ pp），但在 Hall\%（0.83\%）、Pref（0.594）与 Rank $\rho_S$（0.251）上领先；（b）$B=4$ 时 \textsc{RepFilter+SetCover} 召回与 Rank $\rho_S$ 略高，\textsc{StableCover} 保持最低 Hall\%（0.91\%）与最高 $a^*$ Win\%（0.399）；（c）所有无监督组装方法的 Pref（0.590--0.615）与专家标准（0.770）之间仍存在显著鸿沟。
+    \item \textbf{显著优于同模型重采样与跨源一致交集。}在 $B=3$ 下，\textsc{StableCover} 相对同模型重采样在 Rec-All 上领先 \textbf{+7.3 至 +10.2 pp}（配对 Bootstrap 2,000 次重采样，$p < 0.001$）。跨源 3/3 一致交集与 MajVote（$\ge 2/3$）在 $\tau=0.80$ 下导致 103/103 与 61/103 道 \texttt{Chat/IF} 题出现空标准（召回暴跌至 0.145 与 0.335），印证了跨源交集算子对互补条款的过度剪枝。
+    \item \textbf{细粒度机制消融证明可复现核并非仅在“剔除弱模型”。}即使先按单模型标量复现率 $\bar{r}_m$ 彻底剔除 \texttt{GLM4.7-Flash} 再运行原始覆盖（\texttt{w/ Scalar RepFilter Only}），在 $B=3$ 时其仍 10/10 选入条数多但较噪的 \texttt{Gemma4-E2B}（Noise\% 18.60\%、Hall\% 1.10\%、Pref 0.571、Rank $\rho_S$ 0.242）；而完整 \textsc{StableCover} 将可复现核直接嵌入覆盖目标后 9/10 自动选出 \texttt{Gemma4-31B}，将 Noise\% 降低 3.67 pp（14.93\%）、Hall\% 降至 0.83\%，并同步提升 Pref（0.605）、Rank $\rho_S$（0.259）与 $a^*$ Win\%（0.406）。同预算同源并集（\texttt{w/ Within-Source Union}）则放大随机幻觉，10/10 误选 GLM（Hall\% 2.16\%）。
+    \item \textbf{真正语义去重单份 rubric 评分保持优势。}在 RubricBench \texttt{Chat/IF} 上将选中模型的逐条评分按 \texttt{bge-m3} 语义簇真正去重（每唯一簇仅计 1 次）后，\textsc{StableCover} 的偏好准确率为 \textbf{0.597}，高于 \texttt{OracleFam-TopActive}（0.578）与 \texttt{w/o Repro.\ Filter}（0.568）。
+    \item \textbf{随预算与指标的客观权衡。}（a）$B=2$ 时 \textsc{StableCover} 召回略低于 \texttt{w/o Repro.\ Filter}（$-3.3$ pp），但在 Hall\%（0.83\%）、Pref（0.594）与 Rank $\rho_S$（0.251）上领先；（b）$B=4$ 时 \texttt{w/ Scalar RepFilter Only} 召回与 Rank $\rho_S$ 略高，\textsc{StableCover} 保持最低 Hall\%（0.91\%）与最高 $a^*$ Win\%（0.399）；（c）所有无监督组装方法的 Pref（0.590--0.615）与专家标准（0.770）之间仍存在显著鸿沟。
 \end{enumerate}
 
-\subsection{与单模型多调用范式的同预算对比（MRRG 与 Rubricon 风格）}
+\subsection{与同预算单模型多调用范式的对比}
 \label{sec:exp_sota}
 
-在严格同推理预算（每题 $B=3$ 次 LLM 调用）下，我们将 \textsc{StableCover} 与两类单模型多调用范式直接对比（表~\ref{tab:sota_single_model}）：（a）\textbf{多角色提示（MRRG 风格）}：给定单个最强模型，分别以领域专家、严格审稿人、苛刻终端用户 3 个互补角色各生成 1 份 rubric 并取并集；（b）\textbf{迭代精炼（Rubricon 风格）}：在 200 道四域分层题上执行“初稿 $\to$ 审计批评 $\to$ 精炼改写”三步闭环。
+除跨模型选源外，在相同推理调用预算（每题 $B=3$ 次 LLM 调用）下，实践中最常见的两类替代策略均属于\textbf{单模型多调用范式}：（a）\textbf{多角色提示（Multi-Role Prompting）}：受多角色 rubric 生成思想启发，在单个强模型上以领域专家、严格审稿人、苛刻终端用户 3 个互补角色各生成 1 份 rubric 并取并集（适配至 $B=3$ 与本文原子二值格式）；（b）\textbf{单模型迭代自精炼（Iterative Self-Refinement）}：在 200 道四域分层题上执行纯提示驱动的“初稿 $\to$ 审计批评 $\to$ 精炼改写”三步闭环（不依赖候选回答 rollout）。表~\ref{tab:sota_single_model} 汇报了三类范式的同预算对照及正交组合。
 
 \begin{table*}[t]
 \centering
-\caption{同推理预算（每题 3 次调用）下与单模型多调用范式的对比（左：MRRG 风格及正交叠加；右：Rubricon 风格迭代精炼）。\textbf{Avg.\ Items} 为平均条款总数。\textbf{重要说明：表中各水平分割区块分别在对应方法的共同有效解析交集上计算（题数见各块标注），仅支持块内纵向比较，不可跨区块横向对比 Pref。}}
+\caption{同推理预算（每题 3 次调用）下与单模型多调用范式的对比（左：多角色提示及与 \textsc{StableCover} 正交叠加；右：纯提示迭代自精炼）。\textbf{Avg.\ Items} 为平均条款总数。\textbf{重要说明：表中各水平分割区块分别在对应方法的共同有效解析交集上计算（题数见各块标注），仅支持块内纵向比较，不可跨区块横向对比 Pref。}}
 \label{tab:sota_single_model}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lcccc|lcccc}
 \toprule
-\multicolumn{5}{c|}{\textbf{（A）多角色提示（MRRG 风格）\& 正交叠加（$B=3$）}} & \multicolumn{5}{c}{\textbf{（B）迭代精炼（Rubricon 风格，分层 $n=195$ / Pref $n=46$）}} \\
+\multicolumn{5}{c|}{\textbf{（A）多角色提示（Multi-Role）\& 正交叠加（$B=3$）}} & \multicolumn{5}{c}{\textbf{（B）单模型迭代自精炼（Self-Refine，分层 $n=195$ / Pref $n=46$）}} \\
 \textbf{方法} & \textbf{Avg.\ Items} & \textbf{Rec-All} & \textbf{WRec-Pro} & \textbf{Pref} & \textbf{方法} & \textbf{Avg.\ Items} & \textbf{Rec-All} & \textbf{WRec-Pro} & \textbf{Pref} \\
 \midrule
 \multicolumn{5}{l|}{\textit{子块 A1：Mistral-24B 共同交集（$n=517$ / Pref $n=133$）}} & Mistral-24B Single (1 call) & 10.4 & 0.380 & 0.305 & 0.674 \\
-Mistral-24B Single (1 call) & 10.6 & 0.375 & 0.318 & 0.560 & Rubricon-Mistral-24B (3 calls) & 9.2 & 0.363 & 0.294 & 0.565 \\
-MRRG-Mistral-24B (3 roles) & 29.8 & \textbf{0.663} & \textbf{0.619} & 0.515 & Qwen3.6-27B Single (1 call) & 8.2 & 0.372 & 0.266 & 0.641 \\
-\textbf{\textsc{StableCover} (3 models)} & 25.2 & 0.550 & 0.470 & \textbf{0.602} & Rubricon-Qwen3.6-27B (3 calls) & 7.1 & 0.402 & 0.297 & \textbf{0.717} \\
+Mistral-24B Single (1 call) & 10.6 & 0.375 & 0.318 & 0.560 & SelfRefine-Mistral-24B (3 calls) & 9.2 & 0.363 & 0.294 & 0.565 \\
+MultiRole-Mistral-24B (3 roles) & 29.8 & \textbf{0.663} & \textbf{0.619} & 0.515 & Qwen3.6-27B Single (1 call) & 8.2 & 0.372 & 0.266 & 0.641 \\
+\textbf{\textsc{StableCover} (3 models)} & 25.2 & 0.550 & 0.470 & \textbf{0.602} & SelfRefine-Qwen3.6-27B (3 calls) & 7.1 & 0.402 & 0.297 & \textbf{0.717} \\
 \cmidrule(lr){1-5}
 \multicolumn{5}{l|}{\textit{子块 A2：正交叠加共同交集（$n=356$ / Pref $n=78$）}} & \textbf{\textsc{StableCover} (3 models)} & 25.3 & \textbf{0.532} & \textbf{0.442} & 0.641 \\
-MRRG-Qwen3.6-27B (3 roles) & 21.9 & 0.556 & 0.488 & 0.558 & & & & & \\
+MultiRole-Qwen3.6-27B (3 roles) & 21.9 & 0.556 & 0.488 & 0.558 & & & & & \\
 \textsc{StableCover} (3 models, 无角色) & 25.7 & 0.522 & 0.459 & 0.558 & & & & & \\
-\textbf{\textsc{StableCover} + MRRG Roles} & 24.8 & \textbf{0.626} & \textbf{0.583} & \textbf{0.558} & & & & & \\
+\textbf{\textsc{StableCover} + MultiRole} & 24.8 & \textbf{0.626} & \textbf{0.583} & \textbf{0.558} & & & & & \\
 \bottomrule
 \end{tabular}%
 }
@@ -224,9 +228,9 @@ MRRG-Qwen3.6-27B (3 roles) & 21.9 & 0.556 & 0.488 & 0.558 & & & & & \\
 
 表~\ref{tab:sota_single_model} 揭示出三项清晰的互补关系与权衡：
 \begin{itemize}
-    \item \textbf{单模型多角色（MRRG 风格）以显著下游退化换取条款堆叠：}在子块 A1 上，\texttt{MRRG-Mistral-24B} 凭均值 29.8 条冗长清单将原始召回推高至 0.663，但其下游 Pref 从单次调用的 0.560 跌至 \textbf{0.515}（近乎随机猜测）；同预算 \textsc{StableCover} 以更少条款（25.2 条）取得 \textbf{0.602}（领先 \textbf{+8.7 pp}）。
-    \item \textbf{单模型迭代精炼（Rubricon 风格）呈现“精简精度 vs.\ 覆盖广度”权衡：}3 次调用的迭代精炼无法突破单家族视角盲区，Rec-All 仅 0.363--0.402（WRec-Pro 0.294--0.297），大幅落后同预算 \textsc{StableCover}（0.532 / 0.442，差距 \textbf{+13.0 至 +16.9 pp}）。但在 \texttt{Chat/IF} 分层子集（$n=46$，二值标准误约 7\%）上，\texttt{Rubricon-Qwen3.6-27B} 凭借 7.1 条精简条款取得了更高的 Pref（0.717 vs.\ 0.641），体现出短标准在通用对话判别上的精度优势与跨家族并集在专业覆盖广度上的互补性。
-    \item \textbf{与提示级多角色具备正交叠加潜力：}在子块 A2 上，将 MRRG 角色分配给 \textsc{StableCover} 选出的跨家族模型（仍严格 3 次/题），相对同一交集上的无角色 \textsc{StableCover}，可在条款略减（24.8 vs.\ 25.7）且保持 Pref 不降（0.558）的前提下，将 Rec-All 由 0.522 推高至 \textbf{0.626}（+10.4 pp）、WRec-Pro 由 0.459 推高至 \textbf{0.583}（+12.4 pp）。
+    \item \textbf{单模型多角色提示以显著下游退化换取条款堆叠：}在子块 A1 上，\texttt{MultiRole-Mistral-24B} 凭均值 29.8 条冗长清单将原始召回推高至 0.663，但其下游 Pref 从单次调用的 0.560 跌至 \textbf{0.515}（近乎随机猜测）；同预算 \textsc{StableCover} 以更少条款（25.2 条）取得 \textbf{0.602}（领先 \textbf{+8.7 pp}）。
+    \item \textbf{单模型迭代自精炼呈现“精简精度 vs.\ 覆盖广度”权衡：}3 次调用的迭代自精炼无法突破单家族视角盲区，Rec-All 仅 0.363--0.402（WRec-Pro 0.294--0.297），大幅落后同预算 \textsc{StableCover}（0.532 / 0.442，差距 \textbf{+13.0 至 +16.9 pp}）。但在 \texttt{Chat/IF} 分层子集（$n=46$，二值标准误约 7\%）上，\texttt{SelfRefine-Qwen3.6-27B} 凭借 7.1 条精简条款取得了更高的 Pref（0.717 vs.\ 0.641），体现出短标准在通用对话判别上的精度优势与跨家族并集在专业覆盖广度上的互补性。
+    \item \textbf{与提示级多角色具备正交叠加潜力：}在子块 A2 上，将多角色提示分配给 \textsc{StableCover} 选出的跨家族模型（仍严格 3 次/题），相对同一交集上的无角色 \textsc{StableCover}，可在条款略减（24.8 vs.\ 25.7）且保持 Pref 不降（0.558）的前提下，将 Rec-All 由 0.522 推高至 \textbf{0.626}（+10.4 pp）、WRec-Pro 由 0.459 推高至 \textbf{0.583}（+12.4 pp）。
 \end{itemize}
 
 \subsection{在线冷启动与动态模型池适应}
@@ -262,7 +266,7 @@ $t \in [351, 488]$（稳态） & \textbf{0.530} & 0.535 & \textbf{$-$0.46 pp} & 
 \label{sec:exp_boundaries}
 
 \paragraph{独立于主裁判家族的第二裁判验证（\texttt{Qwen3-32B-FP8}）。}
-为检验结论对主裁判家族（\texttt{gpt-oss-120b}）的敏感性，我们采用与主裁判异族的 \texttt{Qwen3-32B-FP8}（注：与生成器池中 Qwen 同族，但与主裁判完全异族）重评全部 \texttt{Chat/IF} 偏好对（9 个评判源 $\times 2$ 侧共 2,606 次调用，首轮解析率 99.96\%；9 源共同交集 $n=104$）与 120 题四域分层排序子集（4,765 次调用，解析率 99.66\%）。表~\ref{tab:second_judge} 显示，核心相对排序在第二裁判下保持一致：\textsc{StableCover} 在三项下游指标上均优于或持平 \textsc{RepFilter+SetCover} 与两套 \textsc{SetCover} 组合，并与使用显式家族标签的 \texttt{OracleFam-TopActive} 表现接近。
+为检验结论对主裁判家族（\texttt{gpt-oss-120b}）的敏感性，我们采用与主裁判异族的 \texttt{Qwen3-32B-FP8}（注：与生成器池中 Qwen 同族，但与主裁判完全异族）重评全部 \texttt{Chat/IF} 偏好对（9 个评判源 $\times 2$ 侧共 2,606 次调用，首轮解析率 99.96\%；9 源共同交集 $n=104$）与 120 题四域分层排序子集（4,765 次调用，解析率 99.66\%）。表~\ref{tab:second_judge} 显示，核心相对排序在第二裁判下保持一致：\textsc{StableCover} 在三项下游指标上均优于或持平 \texttt{w/ Scalar RepFilter Only} 与两套 \texttt{w/o Repro.\ Filter} 消融组合，并与使用显式家族标签的 \texttt{OracleFam-TopActive} 表现接近。
 
 \begin{table*}[t]
 \centering
@@ -273,11 +277,11 @@ $t \in [351, 488]$（稳态） & \textbf{0.530} & 0.535 & \textbf{$-$0.46 pp} & 
 \toprule
 \textbf{选源方法（$B=3$）} & \textbf{选中模型组合} & \textbf{Pref ($n=104$)$\uparrow$} & \textbf{Rank $\rho_S\uparrow$} & \textbf{$a^*$ Win\%$\uparrow$} \\
 \midrule
-\textbf{\textsc{StableCover}} & \texttt{Qwen3.6-27B, Gemma4-31B, Mistral-24B} & 0.534 & 0.346 & \textbf{0.572} \\
+\textbf{\textsc{StableCover} (Ours)} & \texttt{Qwen3.6-27B, Gemma4-31B, Mistral-24B} & 0.534 & 0.346 & \textbf{0.572} \\
 OracleFam-TopActive & \texttt{Qwen3.8-27B, Gemma4-31B, Mistral-24B} & \textbf{0.543} & \textbf{0.351} & 0.565 \\
-\textsc{RepFilter+SetCover} & \texttt{Qwen3.8-27B, Gemma4-E2B, Mistral-24B} & 0.514 & 0.302 & \textbf{0.572} \\
-\textsc{SetCover} (10-Model) & \texttt{Qwen3.8-27B, Gemma4-E2B, GLM4.7-Flash} & 0.486 & 0.332 & 0.549 \\
-\textsc{SetCover} (14-Model) & \texttt{Qwen3.8-27B, Llama-3.1-8B, MiMo-7B-SFT} & 0.481 & -- & -- \\
+\textsc{StableCover} w/ Scalar RepFilter Only & \texttt{Qwen3.8-27B, Gemma4-E2B, Mistral-24B} & 0.514 & 0.302 & \textbf{0.572} \\
+\textsc{StableCover} w/o Repro.\ Filter (10-Model) & \texttt{Qwen3.8-27B, Gemma4-E2B, GLM4.7-Flash} & 0.486 & 0.332 & 0.549 \\
+\textsc{StableCover} w/o Repro.\ Filter (14-Model) & \texttt{Qwen3.8-27B, Llama-3.1-8B, MiMo-7B-SFT} & 0.481 & -- & -- \\
 \bottomrule
 \end{tabular}%
 }
