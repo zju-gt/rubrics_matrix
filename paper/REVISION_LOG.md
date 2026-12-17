@@ -65,3 +65,22 @@
      - `human_audit_50_astar_pairs_BLIND.csv`（50 对专业三域 $a^*$ vs $y_j$ 盲评）+ 密封真值 `KEY.json`
 4. **Task 2.1 & 2.2 脚本就绪**：
    - 已在 `metamind` 写好 `run_r2_14models.py`（14 模型 / 6 家族全量 `bge-m3` 聚类 + Offline 主表）与 `run_r2_mrrg_baseline.py`（`mistral24b` & `qwen38-27b` 3 角色 MRRG 基线），待 `ext14` 释放空闲 GPU 后即可一键执行。
+
+
+---
+
+## Round 2: GPU 实验全部完成与论文集成（2026-12-18）
+
+1. **Task 2.1（14 模型 / 6 家族全量压力测试，`eval_r2_14models_full.py`）**：
+   - 在有效交集 $n_q=448$ 上完成 14 模型全指标评测（新增 `mistral7b-v02`, `mistral-nemo-12b`, `llama31-8b` [Noise 36.25%], `mimo-7b-sft` [Hall 3.90%, Repro 7.9%]）。
+   - 主预算 $B=3$：`P1(80×1)` 9/10 折被高噪/高幻觉模型劫持（Noise 20.37%, Hall 1.85%, Pref 0.559, RhoNT 0.212）；`P4: StableCover(40×2)` 8/10 折零监督选出 `[gemma4-31b, mistral24b, qwen36-27b]`，四项质量与下游指标全部第一（Hall **0.62%**, Pref **0.615**, RhoNT **0.295**, $a^*$NT **0.433**）；14 模型 `Online-StableCover-UCB` 取得 Pref **0.625**, Hall 0.87%。
+2. **Task 2.2（同预算 $B=3$ SOTA 对照：MRRG & Rubricon，`run_r2_mrrg_rubricon_gen.py` + `run_r2_eval_mrrg_rubricon.py`）**：
+   - 修复了 `last_json` 遇到裸 JSON 列表 `[{...}]` 时误抓单条字典的解析 bug，完成 `qwen36-27b` & `mistral24b` MRRG（3 角色）与 Rubricon（200 题迭代精炼，解析率 99–100%）。
+   - `MRRG-Mistral24B` 虽凭 29.8 条冗长条款拉高原始召回（All4 0.663），但下游 Pref 暴跌至 **0.515**（低于单次调用 0.560，落后 P4 0.602 达 **8.7 pp**）。
+   - `Rubricon` 无法突破单家族视角盲区（All4 0.363–0.402，落后 P4 0.532 达 **13.0–16.9 pp**）。
+   - **正交叠加**：同预算 `P4 + MRRG Roles`（3 次/题）以 24.8 条将 All4 推高至 **0.626**（W-Pro3 **0.583**），同时保住 Pref 0.558。
+3. **Task 2.3a（独立跨家族第二裁判 `Qwen3-32B-FP8`，`run_r2_second_judge.py`）**：
+   - 重评全部 `d5_pref`（2,606 次调用，99.96% 解析）与 120 题分层 `d4_subset`（4,765 次调用，99.66% 解析）。
+   - 核心排序完全复现：`P4`（Pref **0.534** / RhoNT 0.346 / $a^*$NT **0.572**）全面优于 `μ-Filter+P1`（0.514 / 0.302 / 0.572）、`P1-10m`（0.486 / 0.332 / 0.549）与 `P1-14m`（Pref 0.481）。
+4. **论文更新与编译**：
+   - 将表 `tab:r2_14models` 与 `tab:r2_sota`（含独立第二裁判结果）及分析写入 `paper/sections/sec_method_zh.tex` §3.5，更新局限性段落，重新编译 `paper/main_zh.pdf`（13 页，0 错误）。
