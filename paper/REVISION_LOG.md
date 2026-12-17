@@ -84,3 +84,35 @@
    - 核心排序完全复现：`P4`（Pref **0.534** / RhoNT 0.346 / $a^*$NT **0.572**）全面优于 `μ-Filter+P1`（0.514 / 0.302 / 0.572）、`P1-10m`（0.486 / 0.332 / 0.549）与 `P1-14m`（Pref 0.481）。
 4. **论文更新与编译**：
    - 将表 `tab:r2_14models` 与 `tab:r2_sota`（含独立第二裁判结果）及分析写入 `paper/sections/sec_method_zh.tex` §3.5，更新局限性段落，重新编译 `paper/main_zh.pdf`（13 页，0 错误）。
+
+
+---
+
+## Round 2 三家族无上下文复审汇总（2026-12-18）
+
+- **原始审稿报告**：
+  - DeepSeek (`ccds`): `scratch/review_r2_deepseek.md` — **Overall 2.0/5** (Soundness 2, Excitement 3, Conf 4)
+  - ChatGPT (`cxsb`): `scratch/review_r2_chatgpt.md` — **Overall 2.0/5** (Soundness 2, Excitement 3, Conf 4)
+  - Gemini (`research` 子代理): **Overall 2.5/5** (Soundness 2.5, Excitement 3.5, Conf 4)
+
+### 三家族共识 P0 问题（Round 3 必改项）
+- **R2-1（人工审计闭环）**：150 条双盲人工审计包（`human_audit_100_expert_match_BLIND.csv` + `human_audit_50_astar_pairs_BLIND.csv`）需团队完成标注并回填 Cohen's $\kappa$；在人工校验完成前，所有结论须严格限定为代理裁判协议下的实证观察，不可过推为“坐实目标错位/因果根源”。
+- **R2-2（缺失论文骨架与引用）**：补齐摘要、引言、相关工作、结论与完整 `\cite{}` 参考文献（RubricBench, HealthBench, PRBench, ResearchRubrics, ConRub-Med, MRRG, Rubricon, bge-m3 等）。
+- **R2-3（固定回答池“无重叠”口径冲突 — ChatGPT 独抓）**：`FIXED_TARGETS_NONTOP` 含 `Gemma4-E2B` 与 `GLM4.7-Flash`，而 `P1` / `μ-Filter+P1` 会选中它们，因此不能宣称“与所有强基线完全无重叠”；须改述为“固定共同非头部回答池”或另行在严格无重叠池上复报。
+- **R2-4（同行数量混杂显性化 — Gemini 独抓）**：将 Round 1 已算好的 $k=1$ 单同行对照 $\rho_S$（`0.114 → 0.150`）直接并入表 4（`tab:matrix_validity`）单独一列，并修正表 4“严格单调”与“不足三分之一（3/8=37.5%）”两处笔误。
+- **R2-5（方法表加粗错误、幽灵基线与统计不确定性）**：
+  - 修正表 `tab:r2_sota(C)` 误加粗 `0.534`（低于 `KnownFam` `0.543`），改称 `Qwen3-32B-FP8` 为“独立于主裁判家族的第二裁判”（而非“完全独立于生成器池”）。
+  - 在 `tab:r2_sota(A)` 补出 $n=356$ 上纯 `P4` 基线行，并正面讨论 `tab:r2_sota(B)` 中 `Rubricon-Qwen36`（`Pref 0.717` vs `P4 0.641`, $n=46$）的权衡。
+  - 删除或补齐 `sec_method_zh.tex` 中的幽灵基线（`Pool B`, `P2a/P2b`, `P3`）。
+  - 补充“样本量漏斗总表”以及全部方法表的题目级配对 Bootstrap 95% CI / $p$ 值。
+
+
+---
+
+## Round 2 精准硬伤修复（2026-12-18）
+
+聚焦三家族复审抓出的实质技术/口径硬伤（刻意忽略缺引言/相关工作/BibTeX 等成文期要求与范围蔓延）：
+1. **固定回答池口径**：将“与所有强基线完全无重叠”修正为“固定共同非头部 6 模型回答池（消除候选池漂移）”，明确标注 `P1`/`μ-Filter+P1` 选中模型位于该池内。
+2. **表 4（`tab:matrix_validity`）与实证笔误**：直接并入 $k=1$ 等同行数对照 $\rho_S$ 列（`0.114 → 0.150, +32%`），修正“全部三项严格单调”（注明 $\rho_S$ 在跨尺度处 `0.221 → 0.197`）与“不足三分之一”→“不足四成（3/8）”，收敛专业三域目标错位表述。
+3. **表 `tab:r2_sota` 与幽灵基线**：修正（C）面板误加粗 `0.534`（改加粗 `KnownFam` `0.543`/`0.351`），将 `Qwen3-32B-FP8` 准确限定为“独立于主裁判家族的第二裁判”；在（A）面板补齐 $n=356$ 纯 `P4` 行，在（B）面板正面讨论 `Rubricon-Qwen36`（`Pref 0.717` vs `P4 0.641`）的长度–精度权衡；删除未展示结果的幽灵基线（`Pool B / P2a / P2b / P3`）并统一交代样本量口径与 40/80 题前缀划分。
+4. **配对 Bootstrap 95% CI**：补入 14 模型池 $B=3$ 核心 `RhoNT` 增益的配对 Bootstrap 检验（`P4 vs P1-14m: +0.097 [+0.036,+0.162], p=0.002`；`vs P1-10m: +0.101, p<0.001`；`vs μ-Filter+P1: +0.078, p=0.002`；`vs KnownFam: +0.044, p=0.022`）。
