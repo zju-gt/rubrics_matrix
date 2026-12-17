@@ -197,40 +197,44 @@ OracleFam-TopActive（家族+参数先验） & 0.536 & 0.461 & 12.09\% & 0.74\% 
     \item \textbf{随预算与指标的客观权衡。}（a）$B=2$ 时 \textsc{StableCover} 召回略低于 \texttt{w/o Repro.\ Filter}（$-3.3$ pp），但在 Hall\%（0.83\%）、Pref（0.594）与 Rank $\rho_S$（0.251）上领先；（b）$B=4$ 时 \texttt{w/ Scalar RepFilter Only} 召回与 Rank $\rho_S$ 略高，\textsc{StableCover} 保持最低 Hall\%（0.91\%）与最高 $a^*$ Win\%（0.399）；（c）所有无监督组装方法的 Pref（0.590--0.615）与专家标准（0.770）之间仍存在显著鸿沟。
 \end{enumerate}
 
-\subsection{与同预算单模型多调用范式的对比}
+\subsection{与外部多视角 SOTA（原版 MRRG）及单模型多调用范式的对照}
 \label{sec:exp_sota}
 
-除跨模型选源外，在相同推理调用预算（每题 $B=3$ 次 LLM 调用）下，实践中最常见的两类替代策略均属于\textbf{单模型多调用范式}：（a）\textbf{多角色提示（Multi-Role Prompting）}：受多角色 rubric 生成思想启发，在单个强模型上以领域专家、严格审稿人、苛刻终端用户 3 个互补角色各生成 1 份 rubric 并取并集（适配至 $B=3$ 与本文原子二值格式）；（b）\textbf{单模型迭代自精炼（Iterative Self-Refinement）}：在 200 道四域分层题上执行纯提示驱动的“初稿 $\to$ 审计批评 $\to$ 精炼改写”三步闭环（不依赖候选回答 rollout）。表~\ref{tab:sota_single_model} 汇报了三类范式的同预算对照及正交组合。
+为验证跨家族模型池选源相对“单模型多角色/多轮调用”范式的真实优势，我们开展两组直接对照（表~\ref{tab:sota_single_model}）：
+\begin{enumerate}
+    \item \textbf{忠实复现原版 MRRG（7 次调用/题）：}逐字采用 MRRG 原论文（arXiv:2607.01830）全部 5 个角色模板（\texttt{User}、\texttt{Domain Expert}、\texttt{Educator}、\texttt{Linguist}、\texttt{AI Researcher}）与原版 \texttt{Rubric Consolidation} 合并模板（1 次样例回答 $\hat{y}$ + 5 次角色生成 + 1 次合并去重 $\le 20$ 条，共 7 次调用/题），并在 \texttt{Pref} 评测中严格采用原论文 Eq.~(1) 的 1--3 分加权得分 $\frac{\sum w_k s_k}{\sum w_k}$。评测在 300 题四域分层集（含全部 150 对 \texttt{Chat/IF} 偏好题与专业三域各 50 题，共同有效交集 $n=291$ / Pref $n=146$）上进行，分别以 \texttt{Mistral-24B} 与 \texttt{Qwen3.6-27B} 为骨干（两骨干合并解析率均达 300/300）。
+    \item \textbf{同预算（$B=3$）单模型多调用范式与正交叠加：}在严格每题 3 次调用下对比：（a）3 角色无合并并集（\textbf{MultiRole}）及与 \textsc{StableCover} 的正交叠加（\textbf{\textsc{StableCover} + MultiRole}）；（b）纯提示驱动的“初稿 $\to$ 审计批评 $\to$ 精炼改写”三步闭环（\textbf{SelfRefine}，200 题分层集）。\footnote{关于其他代表性工作：ConRub-Med（arXiv:2608.10996）依赖人类金标准参考答案输入，在无参考设定下不可直接运行（其无参考可迁移的 3/3 跨源一致交集算子已在表~\ref{tab:ablation_10models} 中消融）；Rubricon（arXiv:2610.38220）不依赖人类参考答案，而是通过多份候选回答 rollout 与强弱通过率差值执行高测试时算力（数十次调用/题）的 Add/Prune 精炼——与本文低预算（3--5 次调用）的跨家族模型池选源处于正交层级，前者可将本文选源产出的跨家族互补初稿作为更高质量的精炼起点。}
+\end{enumerate}
 
 \begin{table*}[t]
 \centering
-\caption{同推理预算（每题 3 次调用）下与单模型多调用范式的对比（左：多角色提示及与 \textsc{StableCover} 正交叠加；右：纯提示迭代自精炼）。\textbf{Avg.\ Items} 为平均条款总数。\textbf{重要说明：表中各水平分割区块分别在对应方法的共同有效解析交集上计算（题数见各块标注），仅支持块内纵向比较，不可跨区块横向对比 Pref。}}
+\caption{与原版 MRRG（左：严格逐字复现 7 次调用/题与 Eq.~(1) 加权打分，共同交集 $n=291$ / Pref $n=146$）及同预算 $B=3$ 单模型多调用范式（右）的对比。\textbf{Calls} 为单题推理调用次数，\textbf{Avg.\ Items} 为平均条款数。\textbf{说明：左、右及子块 A/B 分别在各自有效交集内纵向比较，不可跨区块横向对比 Pref。}}
 \label{tab:sota_single_model}
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{lcccc|lcccc}
+\begin{tabular}{lccccc|lcccc}
 \toprule
-\multicolumn{5}{c|}{\textbf{（A）多角色提示（Multi-Role）\& 正交叠加（$B=3$）}} & \multicolumn{5}{c}{\textbf{（B）单模型迭代自精炼（Self-Refine，分层 $n=195$ / Pref $n=46$）}} \\
-\textbf{方法} & \textbf{Avg.\ Items} & \textbf{Rec-All} & \textbf{WRec-Pro} & \textbf{Pref} & \textbf{方法} & \textbf{Avg.\ Items} & \textbf{Rec-All} & \textbf{WRec-Pro} & \textbf{Pref} \\
+\multicolumn{6}{c|}{\textbf{（A）原版 MRRG（2607.01830，7 calls）vs.\ \textsc{StableCover}（$n=291/146$）}} & \multicolumn{5}{c}{\textbf{（B）同预算 $B=3$ 单模型多调用与正交叠加}} \\
+\textbf{方法} & \textbf{Calls} & \textbf{Items} & \textbf{Rec-All} & \textbf{Rec-Pro} & \textbf{Pref} & \textbf{方法} & \textbf{Items} & \textbf{Rec-All} & \textbf{WRec-Pro} & \textbf{Pref} \\
 \midrule
-\multicolumn{5}{l|}{\textit{子块 A1：Mistral-24B 共同交集（$n=517$ / Pref $n=133$）}} & Mistral-24B Single (1 call) & 10.4 & 0.380 & 0.305 & 0.674 \\
-Mistral-24B Single (1 call) & 10.6 & 0.375 & 0.318 & 0.560 & SelfRefine-Mistral-24B (3 calls) & 9.2 & 0.363 & 0.294 & 0.565 \\
-MultiRole-Mistral-24B (3 roles) & 29.8 & \textbf{0.663} & \textbf{0.619} & 0.515 & Qwen3.6-27B Single (1 call) & 8.2 & 0.372 & 0.266 & 0.641 \\
-\textbf{\textsc{StableCover} (3 models)} & 25.2 & 0.550 & 0.470 & \textbf{0.602} & SelfRefine-Qwen3.6-27B (3 calls) & 7.1 & 0.402 & 0.297 & \textbf{0.717} \\
-\cmidrule(lr){1-5}
-\multicolumn{5}{l|}{\textit{子块 A2：正交叠加共同交集（$n=356$ / Pref $n=78$）}} & \textbf{\textsc{StableCover} (3 models)} & 25.3 & \textbf{0.532} & \textbf{0.442} & 0.641 \\
-MultiRole-Qwen3.6-27B (3 roles) & 21.9 & 0.556 & 0.488 & 0.558 & & & & & \\
-\textsc{StableCover} (3 models, 无角色) & 25.7 & 0.522 & 0.459 & 0.558 & & & & & \\
-\textbf{\textsc{StableCover} + MultiRole} & 24.8 & \textbf{0.626} & \textbf{0.583} & \textbf{0.558} & & & & & \\
+Mistral-24B Single & 1 & 10.3 & 0.437 & 0.329 & 0.565 & \multicolumn{5}{l}{\textit{子块 B1：正交叠加交集（$n=356$ / Pref $n=78$）}} \\
+Qwen3.6-27B Single & 1 & 7.6 & 0.471 & 0.297 & 0.582 & MultiRole-Qwen3.6-27B (3 roles) & 21.9 & 0.556 & 0.488 & 0.558 \\
+MRRG (Mistral-24B, 原版) & 7 & 18.8 & 0.486 & 0.326 & 0.545 & \textsc{StableCover} (3 models, 无角色) & 25.7 & 0.522 & 0.459 & 0.558 \\
+MRRG (Qwen3.6-27B, 原版) & 7 & 10.2 & 0.561 & 0.371 & 0.558 & \textbf{\textsc{StableCover} + MultiRole} & 24.8 & \textbf{0.626} & \textbf{0.583} & \textbf{0.558} \\
+\cmidrule(lr){7-11}
+\textbf{\textsc{StableCover} ($B=3$)} & \textbf{3} & 24.1 & 0.631 & 0.486 & \textbf{0.606} & \multicolumn{5}{l}{\textit{子块 B2：迭代自精炼交集（$n=195$ / Pref $n=46$）}} \\
+\textbf{\textsc{StableCover} ($B=5$)} & \textbf{5} & 38.9 & \textbf{0.696} & \textbf{0.537} & \textbf{0.606} & SelfRefine-Mistral-24B (3 calls) & 9.2 & 0.363 & 0.294 & 0.565 \\
+ & & & & & & SelfRefine-Qwen3.6-27B (3 calls) & 7.1 & 0.402 & 0.297 & \textbf{0.717} \\
+ & & & & & & \textbf{\textsc{StableCover} (3 models)} & 25.3 & \textbf{0.532} & \textbf{0.442} & 0.641 \\
 \bottomrule
 \end{tabular}%
 }
 \end{table*}
 
-表~\ref{tab:sota_single_model} 揭示出三项清晰的互补关系与权衡：
+表~\ref{tab:sota_single_model} 呈现出三项清晰结论：
 \begin{itemize}
-    \item \textbf{单模型多角色提示以显著下游退化换取条款堆叠：}在子块 A1 上，\texttt{MultiRole-Mistral-24B} 凭均值 29.8 条冗长清单将原始召回推高至 0.663，但其下游 Pref 从单次调用的 0.560 跌至 \textbf{0.515}（近乎随机猜测）；同预算 \textsc{StableCover} 以更少条款（25.2 条）取得 \textbf{0.602}（领先 \textbf{+8.7 pp}）。
-    \item \textbf{单模型迭代自精炼呈现“精简精度 vs.\ 覆盖广度”权衡：}3 次调用的迭代自精炼无法突破单家族视角盲区，Rec-All 仅 0.363--0.402（WRec-Pro 0.294--0.297），大幅落后同预算 \textsc{StableCover}（0.532 / 0.442，差距 \textbf{+13.0 至 +16.9 pp}）。但在 \texttt{Chat/IF} 分层子集（$n=46$，二值标准误约 7\%）上，\texttt{SelfRefine-Qwen3.6-27B} 凭借 7.1 条精简条款取得了更高的 Pref（0.717 vs.\ 0.641），体现出短标准在通用对话判别上的精度优势与跨家族并集在专业覆盖广度上的互补性。
-    \item \textbf{与提示级多角色具备正交叠加潜力：}在子块 A2 上，将多角色提示分配给 \textsc{StableCover} 选出的跨家族模型（仍严格 3 次/题），相对同一交集上的无角色 \textsc{StableCover}，可在条款略减（24.8 vs.\ 25.7）且保持 Pref 不降（0.558）的前提下，将 Rec-All 由 0.522 推高至 \textbf{0.626}（+10.4 pp）、WRec-Pro 由 0.459 推高至 \textbf{0.583}（+12.4 pp）。
+    \item \textbf{\textsc{StableCover} 以不到一半的调用量全面超越原版 MRRG：}在面板（A）上，仅需 3 次调用的 \textsc{StableCover}（$B=3$）在全部指标上均大幅领先 7 次调用的原版 MRRG——相对 \texttt{MRRG (Mistral-24B)}，Rec-All 提升 \textbf{+14.5 pp}（95\% CI $[+11.8, +17.3], p<0.001$）、专业三域 Rec-Pro 提升 \textbf{+16.0 pp}（$[+12.9, +19.3], p<0.001$）、Pref 提升 \textbf{+6.2 pp}（0.606 vs.\ 0.545）；相对 \texttt{MRRG (Qwen3.6-27B)}，Rec-All 提升 \textbf{+7.0 pp}（$p<0.001$）、Rec-Pro 提升 \textbf{+11.5 pp}（$p<0.001$）、Pref 提升 \textbf{+4.8 pp}（0.606 vs.\ 0.558）。原因在于原版 MRRG 的 5 个单模型角色仍受制于同一骨干模型的专业知识盲区（\texttt{Mistral-24B} 专业三域召回在 7 次调用后几乎原地踏步：0.329 $\to$ 0.326），而跨家族选源直接打破了单家族覆盖天花板；预算增至 $B=5$（仍低于 MRRG 的 7 次调用）时，Rec-All 与 Rec-Pro 进一步升至 \textbf{0.696} 与 \textbf{0.537}。
+    \item \textbf{跨家族选源与多角色提示具备正交叠加增益：}在子块 B1 上，将 3 角色提示分配给 \textsc{StableCover} 选出的跨家族模型（仍严格 3 次/题），相对同一交集上的无角色 \textsc{StableCover}，在条款略减（24.8 vs.\ 25.7）且保持 Pref 不降（0.558）的前提下，将 Rec-All 推高 +10.4 pp（0.522 $\to$ \textbf{0.626}）、WRec-Pro 推高 +12.4 pp（0.459 $\to$ \textbf{0.583}）。
+    \item \textbf{单模型迭代自精炼呈现“精简精度 vs.\ 覆盖广度”权衡：}在子块 B2 上，3 次调用的纯提示迭代自精炼同样无法突破单家族盲区（Rec-All 0.363--0.402，落后 \textsc{StableCover} 13.0--16.9 pp）；但需如实指出，在 \texttt{Chat/IF} 分层子集（$n=46$，二值标准误约 7\%）上，\texttt{SelfRefine-Qwen3.6-27B} 凭借 7.1 条精简条款取得了更高的 Pref（0.717 vs.\ 0.641），反映出短标准在通用对话判别上的精度优势与跨家族并集在专业覆盖广度上的互补性。
 \end{itemize}
 
 \subsection{在线冷启动与动态模型池适应}

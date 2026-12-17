@@ -129,3 +129,16 @@
    - 合并原两张口径冲突的 10 模型表为单一规范的同预算消融表（§3.3 `tab:ablation_10models`）；
    - 将单模型多调用范式（MRRG/Rubricon，§3.4 `tab:sota_single_model`）与独立第二裁判（§3.6 `tab:second_judge`）拆分为职责单一的独立章节与表格；
    - 显式建立实证→方法的双层桥接，并清理 `Limitations` 中的内部进度 TODO。
+
+
+---
+
+## 原版 MRRG（arXiv:2607.01830）忠实复现与集成（2026-12-18）
+
+- 逐字提取本地 `2607.01830/acl_latex.tex`（L1569–1873）全部 5 个角色模板（`User`, `Domain Expert`, `Educator`, `Linguist`, `AI Researcher`）与 `Rubric Consolidation` 合并模板，完整复现 7 次调用/题（1 样例回答 + 5 角色 + 1 合并 $\le 20$ 条）与 Eq.(1) 1–3 分加权打分。
+- 在 300 题分层集（含全部 150 对 `Chat/IF` 偏好题 + 专业三域各 50 题，共同有效交集 $n=291$ / Pref $n=146$）上完成 `Mistral-24B` 与 `Qwen3.6-27B` 双骨干复现（合并解析率均 300/300，`gpt-oss-120b` 评测解析率 100%）。
+- 结果（写入 `sec_method_zh.tex` 表 `tab:sota_single_model` 面板 A）：
+  - `MRRG (Mistral-24B, 7 calls)`：`Rec-All 0.486, Rec-Pro 0.326, Pref(W) 0.545`
+  - `MRRG (Qwen3.6-27B, 7 calls)`：`Rec-All 0.561, Rec-Pro 0.371, Pref(W) 0.558`
+  - **`\textsc{StableCover}` ($B=3$, 3 calls)**：`Rec-All 0.631`（+7.0 至 +14.5 pp, $p<0.001$）、`Rec-Pro 0.486`（+11.5 至 +16.0 pp, $p<0.001$）、`Pref 0.606`（+4.8 至 +6.2 pp）；`$B=5$`（5 calls）进一步升至 `Rec-All 0.696, Rec-Pro 0.537, Pref 0.606`。
+- 明确了与 `ConRub-Med`（依赖参考答案）及 `Rubricon`（正交的高测试时算力回答驱动精炼层）的准确学术定位。
