@@ -154,3 +154,11 @@
 3. **补回经典外部无标签集合选择基线**：`Pure-Geometry DPP`（9/10 被离群弱模型劫持，Hall 3.25%, Rec-All 0.465）与 `Cross-Model Corroboration`（10/10 被 5-Qwen 劫持，WRec-Pro 0.376, Rank $\rho_S$ 0.192）。
 4. **补齐强在线基线（`ETC-40` 与 `Online-SetCover-UCB`）**：诚实揭示静态封闭池上 `ETC-40` 即可胜任（Rec 0.520, Hall 0.65%, Pref 0.623），而动态开放池（$t=150$ 接入 `Mistral-24B`）中 `ETC-40` 选中率 0.0%、`Online-SetCover-UCB` 幻觉升至 1.10% / Pref 跌至 0.591，唯有 `\textsc{Online-StableCover-UCB}` 兼顾新模型自适应与最低幻觉（0.72%）/ 最高 Pref（0.616）；并澄清表 10“离线参考”为全量离线 `\textsc{StableCover}` 稳态表现而非监督 Oracle。
 5. **表 9 MRRG 条款去重口径对齐**：标明 `\textsc{StableCover}` ($B=3$) 经 `bge-m3` 去重后为 **20.1 个唯一语义簇**（与 MRRG-Mistral 的 18.8 条对齐），且去重单份 rubric `Pref = 0.597`。
+
+
+---
+
+## ACL 主会文风重写与方法总览流程图（2026-12-18）
+
+1. **矢量方法总览图**：绘制并视觉核验双栏矢量 PDF 流程图 `paper/figures/fig_method_overview.pdf`（三阶段离线流水线 + 4.0× 重测复现率柱状图 + 底部在线冷启动与动态池支线），嵌入第 2 节 `fig:method_overview`。
+2. **ACL 主会文风定稿**：采纳无上下文 ACL 写作子代理的 RQ1–RQ4 演绎式重写稿，并补回 3 处防挑刺精确说明（表 8 $B=4$ 两行同值、表 10“离线参考”非监督 Oracle、第二裁判与 Qwen 生成器同族），替换 `paper/sections/sec_method_zh.tex` 并重新编译 `paper/main_zh.pdf`（14 页，0 错误）。

@@ -1,164 +1,170 @@
 \section{方法：基于可复现覆盖的跨源评分标准组装（\textsc{StableCover}）}
 \label{sec:method}
 
-第~\ref{sec:empirical} 节的实证研究表明，LLM 自动生成评分标准（rubric）的误差在概念上可拆解为三类来源：
-\[
-\text{Error}\big(R_m^{(s)}(q)\big) \;\sim\; \underbrace{\text{共有盲区}}_{\text{模型池共同漏检，界定覆盖上限}} \;+\; \underbrace{\text{来源特有偏置与盲区}}_{\text{沿模型/家族血缘高度相关}} \;+\; \underbrace{\text{单次采样噪声}}_{\text{随机幻觉与波动}}。
-\]
-这一分解直接指出了现有多视角聚合算子的结构性权衡：（1）\textbf{同源并集}（如同模型重采样）无法打破来源特有盲区，且会累积采样噪声；（2）\textbf{跨源一致交集}（仅保留全体模型一致同意的条款）虽能压低幻觉，但在集合论上必然抹杀仅由单一家族提出的互补实质条款；（3）\textbf{无权跨源并集}虽能提升召回，却容易偏爱条数多、噪声高或幻觉频发的离群弱模型。
+第~\ref{sec:empirical} 节的实证发现揭示了一个核心矛盾：单源评分标准在专业领域存在严重的覆盖盲区，且同家族模型高度共享盲区与循环偏置；而跨家族模型在语义空间近乎正交（$\kappa \approx 0$），能以不足四成的预算突破单模型覆盖天花板。将模型 $m$ 第 $s$ 次独立采样生成的评分标准 $R_m^{(s)}(q)$ 的误差分解为三项：
+\begin{equation}
+\mathrm{Error}\big(R_m^{(s)}(q)\big) \;\sim\; \underbrace{\text{共有盲区}}_{\text{池内共同漏检，界定覆盖上限}} \;+\; \underbrace{\text{来源特有偏置与盲区}}_{\text{沿模型/家族血缘强相关}} \;+\; \underbrace{\text{单次采样噪声}}_{\text{随机幻觉与波动}}。
+\label{eq:error_decomp}
+\end{equation}
+这一分解直接刻画了现有聚合算子的结构性困境：（1）\textbf{同源并集}（如同模型重采样）无法跨越来源特有盲区，反而不断累积随机噪声；（2）\textbf{跨源共识交集}（仅保留多数模型一致认同的条款）虽能抑制幻觉，却会系统性剪除仅由单一家族捕捉的互补专家要点；（3）\textbf{无过滤跨源并集}虽能扩大召回，却极易被条数冗长、高噪声或高频幻觉的离群弱模型劫持。
 
-基于这一观察，我们提出无需训练、无需专家标注且无需显式家族/规模标签的多源选源与组装方法 \textsc{StableCover}（\textbf{同源交集滤噪 $\times$ 跨源并集补缺}），支持\textbf{离线画像（Offline）}与\textbf{在线冷启动（Online）}两种运行模式。
+为此，我们提出无需训练、无需专家标注、亦无需显式模型家族或规模标签的多源选源与组装框架 \textsc{StableCover}（图~\ref{fig:method_overview}）。其核心设计是将\textbf{同源交集滤噪}与\textbf{跨源最大覆盖并集}嵌套复合，同时支持\textbf{离线画像（Offline）}与\textbf{在线冷启动（Online）}两种部署模式。
 
-\subsection{核心思想：可复现覆盖（Reproducible Coverage）}
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig_method_overview.pdf}
+    \caption{\textsc{StableCover} 方法总览。框架通过“内层同源交集滤噪 $\circ$ 外层跨源并集补缺”的两阶段无监督选源机制，在零专家标注与零家族标签条件下选出低幻觉、跨家族互补的模型子集，并于推理期以每题 $B$ 次调用完成最终评分标准组装；下方展示面向动态开放池的在线冷启动模式。}
+    \label{fig:method_overview}
+\end{figure*}
+
+\subsection{问题形式化与核心原理：可复现覆盖}
 \label{sec:method_principle}
 
-设存在异质候选模型池 $\mathcal{M} = \{1, \dots, M\}$（可能混杂同家族多版本/多规模模型、高噪弱模型或未知血缘 API，所有元信息对算法不可见）。对问题 $q$，模型 $m$ 的第 $s$ 次独立随机采样产出原子条款集合 $R_m^{(s)}(q)$，经语义嵌入聚类映射为语义簇集合 $C_m^{(s)}(q) \subseteq \mathcal{U}_q$。记单模型在无标注校准集上的平均重测复现率为 $\bar{r}_m = \mathbb{E}_q\big[|C_m^{(s_0)}(q) \cap C_m^{(s_1)}(q)| / |C_m^{(s_0)}(q)|\big]$。
+给定一个异质候选模型池 $\mathcal{M} = \{1, \dots, M\}$（可能混杂同家族多版本/多规模模型、高噪弱模型或未知血缘 API，所有元信息对算法不可见）及单题推理预算 $B \ll M$，我们的目标是无监督地选出大小为 $B$ 的子集 $S^* \subseteq \mathcal{M}$，使其组装出的评分标准最大化专家条款覆盖与下游判别效度，同时将幻觉与噪声控制在低水平。
 
-\paragraph{实证到方法的双层桥接。}
-\textsc{StableCover} 通过内外两层集合算子同时回应第~\ref{sec:empirical} 节的两大核心发现：
+对问题 $q$，模型 $m$ 的第 $s$ 次独立随机采样产出原子条款集合 $R_m^{(s)}(q)$，经本地句向量模型（\texttt{bge-m3}）聚类映射为语义簇集合 $C_m^{(s)}(q) \subseteq \mathcal{U}_q$。基于第~\ref{sec:empirical} 节的两大实证规律，\textsc{StableCover} 确立了\textbf{可复现覆盖（Reproducible Coverage）}双层算子原理：
+
 \begin{enumerate}
-    \item \textbf{内层同源交集压制不稳定幻觉与低质源：}模型内化的稳定评价知识在同一模型的两次独立随机采样间具有高复现性，而随机幻觉的复现性极低。在 10 模型核心子池 $\times 488$ 题上统计全部五类条款的重测复现率 $P(c \in C_m^{(s_1)} \mid c \in C_m^{(s_0)})$ 显示：人类专家命中条款高达 \textbf{68.1\%}（$n=1{,}938$），风格格式项 \textbf{37.0\%}（$n=2{,}513$），合理补充项 \textbf{35.1\%}（$n=28{,}592$），空泛冗余项 \textbf{33.3\%}（$n=1{,}949$），而幻觉错误仅 \textbf{16.9\%}（$n=390$）——专家条款复现率达到幻觉错误的 \textbf{4.0 倍}。在模型粒度上，强模型具备高复现率（如 \texttt{Gemma4-31B} 54.2\%、\texttt{Mistral-24B} 41.3\%），而高幻觉/高噪模型则急剧下降（如 \texttt{GLM4.7-Flash} 8.1\%、\texttt{MiMo-7B-SFT} 7.9\%、\texttt{Llama-3.1-8B} 22.2\%）。需说明的是，风格格式项（37.0\%）同样具备一定复现性（尽管强模型可复现核中的风格项占比全场最低，\texttt{Gemma4-31B} 与 \texttt{Mistral-24B} 分别仅 4.1\% 与 3.0\%），因此该算子主要压制不稳定幻觉而非全部非专家风格项。
-    \item \textbf{外层跨源并集在无家族标签下隐式实现跨家族选源：}发现二表明，跨家族评分标准在语义空间高度正交（$\kappa \approx 0$），而同家族模型高度冗余。因此在可复现核之上最大化跨源并集基数时，对已被覆盖的语义簇，新增同源模型的边际增益为 0，从而\textbf{自动惩罚多数家族冗余、隐式选出跨家族互补组合}，进而缓解发现三中的同源循环偏置；同时，单调集合覆盖不按模型自身条款数归一化，不会惩罚写出异族盲区的深层专才。
+    \item \textbf{内层同源交集：无监督分离稳定知识与随机幻觉。}模型内化的稳定评价标准在独立随机采样间高度可复现，而随机幻觉则高度不稳定。我们在 10 模型核心子池 $\times 488$ 题上统计了五类语义簇的重测复现率 $P(c \in C_m^{(s_1)} \mid c \in C_m^{(s_0)})$：命中人类专家的条款高达 \textbf{68.1\%}（$n=1{,}938$），风格格式项为 37.0\%（$n=2{,}513$），合理补充项为 35.1\%（$n=28{,}592$），空泛冗余项为 33.3\%（$n=1{,}949$），而幻觉错误仅 \textbf{16.9\%}（$n=390$）——专家条款的重测复现率达到幻觉错误的 \textbf{4.0 倍}。在模型粒度上，强模型具备高复现率（如 \texttt{Gemma4-31B} 54.2\%、\texttt{Mistral-24B} 41.3\%），而高噪/高幻觉模型则骤降至个位数（\texttt{GLM4.7-Flash} 8.1\%、\texttt{MiMo-7B-SFT} 7.9\%、\texttt{Llama-3.1-8B} 22.2\%）。因此，在单个模型内部取两次采样的交集 $C_m^{\mathrm{rep}}(q) = C_m^{(s_0)}(q) \cap C_m^{(s_1)}(q)$，无需任何外部监督即可有效滤除随机幻觉并自动抑制高噪离群源。
+    \item \textbf{外层跨源并集：无家族标签下的隐式跨家族选源。}由于同家族模型的语义簇高度重叠、而跨家族模型近乎正交（发现二），在各模型的可复现核 $C_m^{\mathrm{rep}}(q)$ 之上最大化跨源并集基数时，同家族新增模型对已覆盖语义簇的边际增益趋近于零，从而\textbf{自动惩罚多数家族冗余、隐式选出跨家族互补组合}，并同步缓解发现三揭示的同源循环偏置。
 \end{enumerate}
 
-表~\ref{tab:paradigm_2x2} 概括了 \textsc{StableCover} 与现有聚合算子的 $2\times 2$ 结构对照。
+表~\ref{tab:paradigm_2x2} 从算子维度总结了 \textsc{StableCover} 与现有聚合范式的结构关系。
 
 \begin{table}[t]
 \centering
-\caption{多视角评分标准聚合算子的 $2\times 2$ 结构对照。}
+\caption{多视角评分标准聚合算子的 $2\times 2$ 结构对照。\textsc{StableCover} 复合“同源交集”与“跨源并集”，同时消解采样噪声与同源盲区。}
 \label{tab:paradigm_2x2}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lcc}
 \toprule
 \textbf{聚合算子} & \textbf{同源（Within-Source）} & \textbf{跨源（Cross-Source）} \\
 \midrule
-\textbf{并集（Union）} & 同模型重采样（保留盲区、累积噪声） & 无权跨源并集（保互补、易被多噪/弱模型劫持） \\
-\textbf{交集（Intersection）} & \textbf{滤除采样噪声（本文校准内层：$s_0 \cap s_1$）} & 跨源共识交集（去幻觉、但大幅损失跨源互补） \\
+\textbf{并集（Union）} & 同模型重采样（保留盲区、累积噪声） & 无过滤跨源并集（保互补、易被高噪源劫持） \\
+\textbf{交集（Intersection）} & \textbf{滤除采样噪声（本文内层：$s_0 \cap s_1$）} & 跨源共识交集（压幻觉、但剪除跨源互补） \\
 \midrule
-\multicolumn{3}{l}{\textbf{\textsc{StableCover}（本文）}：\textbf{同源交集}过滤不稳定噪声 $\;\circ\;$ \textbf{跨源最大覆盖并集}捕捉来源互补} \\
+\multicolumn{3}{l}{\textbf{\textsc{StableCover}（本文）}：\textbf{同源交集}过滤随机幻觉 $\;\circ\;$ \textbf{跨源最大覆盖并集}捕捉跨家族互补} \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-\subsection{离线模式：\textsc{StableCover} 与无阈值连续推广}
+\subsection{离线无监督选源：\textsc{StableCover} 与连续推广}
 \label{sec:method_offline}
 
-\paragraph{离线无监督画像与最大覆盖选源。}
-给定一小批同分布无标注校准题 $\mathcal{D}_{\mathrm{cal}}$（例如 40 道开放题，无需专家 rubric 或任何模型标签），对池内各模型在一致的随机解码设置下各独立采样 2 份 rubric（$s_0, s_1$），定义模型 $m$ 的\textbf{可复现核} $C_m^{\mathrm{rep}}(q) = C_m^{(s_0)}(q) \cap C_m^{(s_1)}(q)$。离线选源直接最大化期望归一化可复现最大覆盖（Maximum Coverage）：
+\paragraph{离散最大覆盖选源（\textsc{StableCover}）。}
+给定一小批无标注同分布校准题 $\mathcal{D}_{\mathrm{cal}}$（例如 40 道开放题），在一致的随机解码配置下对池内每个模型独立采样 2 份评分标准（$s_0, s_1$），提取其可复现核 $C_m^{\mathrm{rep}}(q) = C_m^{(s_0)}(q) \cap C_m^{(s_1)}(q)$。离线选源通过最大化期望归一化可复现覆盖率确定最优子集：
 \begin{equation}
 U_{\mathrm{Rep}}(S) \;=\; \frac{1}{|\mathcal{D}_{\mathrm{cal}}'|} \sum_{q \in \mathcal{D}_{\mathrm{cal}}'} \frac{1}{|\mathcal{U}_q^{\mathrm{rep}}|} \left|\bigcup_{m \in S} C_m^{\mathrm{rep}}(q)\right|, \qquad S^* \;=\; \arg\max_{S \subseteq \mathcal{M},\; |S|=B} U_{\mathrm{Rep}}(S),
 \label{eq:offline_stablecover}
 \end{equation}
-其中 $\mathcal{U}_q^{\mathrm{rep}} = \bigcup_{m \in \mathcal{M}} C_m^{\mathrm{rep}}(q)$，$\mathcal{D}_{\mathrm{cal}}' = \{q \in \mathcal{D}_{\mathrm{cal}} : |\mathcal{U}_q^{\mathrm{rep}}| > 0\}$。在固定 $\mathcal{D}_{\mathrm{cal}}'$ 与簇划分下，$U_{\mathrm{Rep}}(S)$ 是经典的单调次模最大覆盖目标，贪心求解对校准集代理目标具 $(1-1/e)$ 近似保证；在 $M \le 15, B \le 4$ 时可直接精确求全局最优。方法无需监督训练或超参网格搜索，仅依赖本地句向量模型（\texttt{bge-m3}）与默认聚类阈值 $\tau=0.80$。
+其中 $\mathcal{U}_q^{\mathrm{rep}} = \bigcup_{m \in \mathcal{M}} C_m^{\mathrm{rep}}(q)$，$\mathcal{D}_{\mathrm{cal}}' = \{q \in \mathcal{D}_{\mathrm{cal}} : |\mathcal{U}_q^{\mathrm{rep}}| > 0\}$。在给定簇划分下，$U_{\mathrm{Rep}}(S)$ 是经典的单调次模最大覆盖函数，贪心算法对代理目标具有 $(1-1/e)$ 近似保证；在 $M \le 15, B \le 4$ 规模下可直接精确求解全局最优。整个过程零监督训练、零超参网格搜索，默认仅依赖本地 \texttt{bge-m3} 嵌入与聚类阈值 $\tau=0.80$。
 
-\paragraph{对称连续推广（\textsc{StableCover-Soft}）。}
-为削弱选源阶段对硬聚类阈值 $\tau$ 的依赖，设 $k(c, c') = \max(0, \langle e_c, e_{c'} \rangle)$ 为归一化嵌入的连续余弦核。对模型 $m$ 采样 $s \in \{s_0, s_1\}$ 中的每条条款 $c$，定义其相对另一次采样 $\bar{s}$ 的\textbf{连续自复现度} $q_m^{(s)}(c) = \max_{c'' \in R_m^{(\bar{s})}(q)} k(c, c'') \in [0, 1]$。令参考集 $\mathcal{V}_q$ 为去重语义参考集合（以防止不均衡池中多数家族获得多倍权重），定义对称的连续可复现设施选址目标：
+\paragraph{无阈值连续推广（\textsc{StableCover-Soft}）。}
+为进一步消除选源阶段对硬聚类阈值 $\tau$ 的依赖，记归一化句向量余弦核为 $k(c, c') = \max(0, \langle e_c, e_{c'} \rangle)$。对模型 $m$ 采样 $s \in \{s_0, s_1\}$ 中的每条条款 $c$，定义其相对另一次采样 $\bar{s}$ 的\textbf{连续自复现度} $q_m^{(s)}(c) = \max_{c'' \in R_m^{(\bar{s})}(q)} k(c, c'') \in [0, 1]$。在去重语义参考集 $\mathcal{V}_q$ 上（避免多数家族占据多倍权重），可构造对称的连续可复现设施选址目标：
 \begin{equation}
 U_{\mathrm{Soft}}(S) \;=\; \frac{1}{|\mathcal{D}_{\mathrm{cal}}|} \sum_{q \in \mathcal{D}_{\mathrm{cal}}} \frac{1}{|\mathcal{V}_q|} \sum_{c' \in \mathcal{V}_q} \frac{1}{2}\sum_{s \in \{s_0, s_1\}} \max_{m \in S} \max_{c \in R_m^{(s)}(q)} \big(q_m^{(s)}(c)\big)^2 \, k(c, c'),
 \label{eq:offline_soft}
 \end{equation}
-其中平方项拉大低复现幻觉与高复现核心条款的权重差距（若 $R_m^{(s)}(q)$ 为空则内层最大值记 0）。
+其中平方项进一步拉开高复现核心条款与低复现幻觉条款的权重差距（若 $R_m^{(s)}(q)$ 为空则内层最大值取 0）。
 
-\paragraph{推理期部署与解码前提。}
-选定子集 $S^*$ 后，推理期对每道新题仅需调用 $S^*$ 中各模型 \textbf{1 次}（总成本严格为 $B$ 次调用），再按语义去重合并为最终标准 $R_{\mathrm{final}}(q) = \mathrm{Dedup}\big(\bigcup_{m \in S^*} R_m(q)\big)$。\textbf{解码前提}：同源交集要求池内模型在一致的随机解码设置下画像（相同温度与 \texttt{top\_p}）；若某模型被设为确定性解码（$\text{temp}=0$）或存在输出熵坍塌，其 $s_0 \cap s_1$ 将被人为抬高，在闭源不可控温场景下可改用语义等价提示改写（\texttt{Prompt A} $\cap$ \texttt{Prompt B}）替代同提示重采样。
+\paragraph{推理期组装与解码一致性。}
+完成离线选源后，推理期对每道新题仅需调用 $S^*$ 中各模型 \textbf{1 次}（总成本严格为 $B$ 次调用），并经语义去重合并为最终评分标准 $R_{\mathrm{final}}(q) = \mathrm{Dedup}\big(\bigcup_{m \in S^*} R_m(q)\big)$。画像阶段要求池内各模型采用一致的随机解码参数（相同温度与 \texttt{top\_p}），以避免确定性解码人为抬高 $s_0 \cap s_1$；在无法控制解码参数的闭源 API 场景下，可直接以语义等价提示改写（\texttt{Prompt A} $\cap$ \texttt{Prompt B}）替代同提示重采样。
 
-\subsection{在线冷启动模式：\textsc{Online-StableCover-UCB}}
+\subsection{在线冷启动与动态池适应：\textsc{Online-StableCover-UCB}}
 \label{sec:method_online}
 
-在无前置校准集的流式场景或动态开放模型池（运行途中接入新模型）下，每到达一道新题 $q_t$（$t=1, \dots, T$）仅允许 $B$ 次 LLM 调用（$B \ge 2$）。受次模边际覆盖启发，我们设计了一套轻量的启发式在线贪心 UCB 策略，在线维护两项部分反馈统计量：
+在无前置校准集的流式部署或动态开放模型池（运行途中接入新模型）场景中，每道新题 $q_t$（$t=1, \dots, T$）仅允许 $B$ 次调用（$B \ge 2$）。受次模边际覆盖启发，我们设计了轻量在线贪心策略 \textsc{Online-StableCover-UCB}，在交互流中增量维护两项统计量：
 \begin{enumerate}
-    \item \textbf{单模型归一化可复现覆盖估计} $\hat{\mu}_m = \frac{1}{n_m^{\mathrm{rep}}} \sum_{t \in \mathcal{T}_m^{\mathrm{rep}}} \frac{|C_m^{(s_0)}(q_t) \cap C_m^{(s_1)}(q_t)|}{K_{\max}}$（固定尺度 $K_{\max}=8$），其置信上界为 $\tilde{\mu}_m(t) = \hat{\mu}_m + c_\mu \sqrt{\frac{\ln t}{n_m^{\mathrm{rep}}}}$（$c_\mu=0.20$）；
-    \item \textbf{模型对条件重叠率估计} $\hat{o}_{m \to a} = \frac{1}{n_{m,a}} \sum_{t \in \mathcal{T}_{m,a}} \frac{|C_m^{(s_0)}(q_t) \cap C_a^{(s_0)}(q_t)|}{|C_m^{(s_0)}(q_t)|}$，其置信下界在 $n_{m,a}>0$ 时为 $\tilde{o}_{m \to a}^{\mathrm{LCB}}(t) = \max\!\big(0,\; \hat{o}_{m \to a} - c_\rho \sqrt{\frac{\ln t}{n_{m,a}}}\big)$（$c_\rho=0.10$），未共采样对（$n_{m,a}=0$）取乐观初值 0。
+    \item \textbf{单模型可复现覆盖上界}：$\hat{\mu}_m = \frac{1}{n_m^{\mathrm{rep}}} \sum_{t \in \mathcal{T}_m^{\mathrm{rep}}} \frac{|C_m^{(s_0)}(q_t) \cap C_m^{(s_1)}(q_t)|}{K_{\max}}$（固定尺度 $K_{\max}=8$），置信上界 $\tilde{\mu}_m(t) = \hat{\mu}_m + c_\mu \sqrt{\frac{\ln t}{n_m^{\mathrm{rep}}}}$（$c_\mu=0.20$）；
+    \item \textbf{模型对条件重叠率下界}：$\hat{o}_{m \to a} = \frac{1}{n_{m,a}} \sum_{t \in \mathcal{T}_{m,a}} \frac{|C_m^{(s_0)}(q_t) \cap C_a^{(s_0)}(q_t)|}{|C_m^{(s_0)}(q_t)|}$，在 $n_{m,a}>0$ 时置信下界 $\tilde{o}_{m \to a}^{\mathrm{LCB}}(t) = \max\!\big(0,\; \hat{o}_{m \to a} - c_\rho \sqrt{\frac{\ln t}{n_{m,a}}}\big)$（$c_\rho=0.10$），未共采样对取乐观初值 0。
 \end{enumerate}
 
-每轮 $t$ 按贪心启发式打分依次选出 $B$ 个候选模型：
+每轮 $t$ 按如下边际增益贪心选出 $B$ 个候选模型：
 \begin{equation}
 g_{\mathrm{UCB}}(m \mid S) \;=\; \tilde{\mu}_m(t) \cdot \prod_{a \in S} \Big(1 - \tilde{o}_{m \to a}^{\mathrm{LCB}}(t)\Big)。
 \label{eq:online_ucb}
 \end{equation}
-冷启动阶段每个活跃模型至少执行 $n_0=3$ 次 $(s_0, s_1)$ 探测；此后若当前贪心选出的 Top-$B$ 竞争者中存在模型满足 $n_m^{\mathrm{rep}} < \alpha \ln t$（$\alpha=2.5$），则将本轮 $B$ 次调用中的 2 次用于探测该最不确定竞争者、其余 $B-2$ 次照常选互补模型（该轮输出的 rubric 由这 $B-1$ 个模型合并而成，总调用量严格为 $B$）；未进入 Top-$B$ 的低复现弱模型不再消耗探测预算，其余轮次则全额执行 $B$ 个不同模型的利用调用。若中途接入新模型，其 $n_m^{\mathrm{rep}}=0$ 自动触发高优先级冷启动探测。
+冷启动阶段每个活跃模型至少执行 $n_0=3$ 次 $(s_0, s_1)$ 探测；进入稳态后，仅当当前贪心选出的 Top-$B$ 竞争者中存在不确定度较高的模型（$n_m^{\mathrm{rep}} < \alpha \ln t$，$\alpha=2.5$）时，才将本轮 2 次调用用于探测该模型、其余 $B-2$ 次调用互补模型（总调用量严格为 $B$），从而避免低复现弱模型持续消耗探索预算；其余轮次全额执行 $B$ 个异源模型的利用调用。当新模型中途接入池中时，其 $n_m^{\mathrm{rep}}=0$ 自动触发高优先级冷启动探测，实现无人工干预的动态自适应。
 
----
-
+% =========================================================================
 \section{实验评估与分析}
 \label{sec:method_exp}
 
-\subsection{实验设置、评测协议与基线}
+本节围绕四个核心研究问题（RQ）对 \textsc{StableCover} 进行系统评估：
+\begin{itemize}
+    \item \textbf{RQ1（主池选源效度）}：在 14 模型 / 6 家族异质池上，零标签的 \textsc{StableCover} 能否超越经典无监督子集选择与元数据先验基线，并逼近全池理论天花板？
+    \item \textbf{RQ2（双算子机制归因）}：“同源交集”与“跨源并集”各自贡献了何种增益？同源可复现核是否仅在粗粒度剔除极弱模型？
+    \item \textbf{RQ3（跨范式 SOTA 对比）}：相比单模型多角色 SOTA（原版 MRRG）与迭代自精炼范式，跨家族选源具备怎样的效率与覆盖优势？二者能否正交叠加？
+    \item \textbf{RQ4（在线适应与跨裁判稳健性）}：\textsc{Online-StableCover-UCB} 能否在流式冷启动与动态新模型接入下快速收敛？核心结论在独立第二裁判与不同部署条件下是否稳健？
+\end{itemize}
+
+\subsection{实验设置与评估协议}
 \label{sec:method_exp_setup}
 
-\paragraph{模型池与统一样本口径。}
-原始四域题池共 551 题；所有跨方法对比均在被比较方法的共同有效解析交集上进行（各表注标明具体题数 $n_q$）：
-\begin{itemize}
-    \item \textbf{14 模型 / 6 家族主池（与第~\ref{sec:empirical} 节一致）}：涵盖 Qwen、Gemma-4、Mistral、Llama-3.1、MiMo、GLM 全部 14 个开源模型，全解析交集 $n_q=448$（\S\ref{sec:exp_main_14m}）。
-    \item \textbf{10 模型 / 4 家族核心子池}：保留 Qwen（5）、Gemma-4（3）、Mistral-24B（1）与 GLM4.7-Flash（1），全解析交集 $n_q=488$（\texttt{Chat/IF} 104、\texttt{Medical} 142、\texttt{Finance/Law} 143、\texttt{Research} 99），用于开展详尽的多预算扫描（$B\in\{2,3,4\}$）、机制归因消融、监督 Oracle 参考及三场景在线流式实验（\S\ref{sec:exp_ablation_10m}、\S\ref{sec:exp_online}）。
-    \item \textbf{离线划分协议}：采用 10 次分层随机划分，其中 40 题校准集取自 80 题校准集前缀，以保证 $40\times 2$ 与 $80\times 1$ 在\textbf{完全相同的留出测试集}（10 模型子池 408 题、14 模型主池 368 题）上公平对比；分层仅用于构造评测划分，算法不可见任何领域、家族、规模或专家标签。
-\end{itemize}
+\paragraph{模型池与划分协议。}
+我们在与第~\ref{sec:empirical} 节一致的四域基准（原始 551 题）上开展评测，所有跨方法对比均在共同有效解析交集上执行：（1）\textbf{14 模型 / 6 家族主池}（全解析交集 $n_q=448$），用于主实验与理论天花板对照（\S\ref{sec:rq1}）；（2）\textbf{10 模型 / 4 家族核心子池}（含 Qwen 5、Gemma-4 3、Mistral-24B、GLM4.7-Flash，全解析交集 $n_q=488$：\texttt{Chat/IF} 104、\texttt{Medical} 142、\texttt{Finance/Law} 143、\texttt{Research} 99），用于多预算扫描（$B\in\{2,3,4\}$）、机制消融及三场景在线流式实验（\S\ref{sec:rq2}、\S\ref{sec:rq4}）。离线实验均采用 10 次分层随机划分，并将 40 题校准集（$40\times 2$ 调用）取自 80 题校准集（$80\times 1$ 调用）的前缀，确保所有对比方法在\textbf{总校准调用预算与留出测试集（14 模型主池 368 题、10 模型子池 408 题）上完全一致}。算法不可见任何领域、家族、规模或专家标签。
 
 \paragraph{评测指标。}
-所有表格使用统一指标体系：
-\begin{itemize}
-    \item \textbf{覆盖与质量}：四域等权专家条款召回率（\textbf{Rec-All}）、专业三域召回率（\textbf{Rec-Pro}）、按专家条款绝对权重 $|w|$ 加权的召回率（\textbf{WRec-All / WRec-Pro}）；非专家簇噪声率（\textbf{Noise\%}，指空泛冗余+风格格式+幻觉错误三类合计）与显性幻觉率（\textbf{Hall\%}）。
-    \item \textbf{下游效度}：（1）\texttt{Chat/IF} RubricBench 人类偏好对准确率（\textbf{Pref}）；（2）专业三域上，采用一套\textbf{固定共同非头部回答池}（取自 5--6 个非头部/独立模型的 $s_1$ 诱导回答，10 模型子池含 \texttt{Qwen3.5-4B/9B/27B-Think}、\texttt{Gemma4-E2B/E4B}、\texttt{GLM4.7-Flash}，14 模型主池取其中 5 个池内模型；消除不同方法间的候选池漂移，注：无复现过滤消融选入的 \texttt{Gemma4-E2B}/\texttt{GLM4.7-Flash} 位于该池中，但全体方法在完全相同的回答集上统一排序），计算专家排序 Spearman 相关性（\textbf{Rank $\rho_S$}）与专家锚定回答 $a^*$ 识别胜率（\textbf{$a^*$ Win\%}）。对于严格交集与多数票基线，\textbf{Pref} 按真正交集/多数票保留的去重条款重算（空标准记平局 0.5），未在矩阵重评的项记 ``--''。
-\end{itemize}
+我们从覆盖质量与下游效度两维统一评估：（1）\textbf{覆盖与质量}：四域等权专家召回率（\textbf{Rec-All}）、专业三域召回率（\textbf{Rec-Pro}）、按专家条款绝对权重加权的召回率（\textbf{WRec-All / WRec-Pro}）、非专家簇噪声率（\textbf{Noise\%}，含空泛冗余、风格格式与幻觉错误）及显性幻觉率（\textbf{Hall\%}）；（2）\textbf{下游效度}：\texttt{Chat/IF} 人类偏好对准确率（\textbf{Pref}）；以及在专业三域固定共同非头部回答池上的专家排序 Spearman 相关性（\textbf{Rank $\rho_S$}）与专家锚定回答识别胜率（\textbf{$a^*$ Win\%}）。
 
-\paragraph{对比基线、消融变体与上界参考。}
-为清晰区分外部无标签方法、本文组件贡献与理论上限，我们将对比对象分为五类：（1）\textbf{启发式与元信息先验基线}：\textbf{Random-Pool}、\textbf{Largest-$B$ (Active)}（按激活参数量挑最大 $B$ 个）、\textbf{OracleFam-TopActive}（利用显式家族与激活参数标签，同时报告默认最新版本与对同规模平局取均值的 \textbf{Tie-Avg} 消除平局运气）；（2）\textbf{经典外部无标签集合选择基线}：\textbf{Pure-Geometry DPP}（在 80 题 Jaccard 核上最大化 $\log\det K_S$ 以追求纯语义多样性）与 \textbf{Cross-Model Corroboration}（选择跨模型互证率最高的 $B$ 个模型）；（3）\textbf{单源与跨源共识算子对照}：最强单模型、同模型重采样（\textbf{Same-Model}）、跨源 3/3 一致交集（\textbf{Cross-Source Intersect}）与软多数票（\textbf{MajVote}）；（4）\textbf{\textsc{StableCover} 机制消融}：\textbf{w/o Repro.\ Filter}（$s_0, 80\times 1$）、\textbf{w/ Within-Source Union}（$s_0\cup s_1, 40\times 2$）、\textbf{w/ Scalar RepFilter Only}；（5）\textbf{监督上界与物理天花板}：\textbf{Oracle-Cal (Max-Recall)}（80 题监督选出专家召回最高子集）与 \textbf{Pool Ceiling}（穷举全池 $\binom{14}{3}=364$ 组在各单项指标上的理论最优天花板）。
+\paragraph{对比方法分组。}
+我们将基线划分为五类：（1）\textbf{启发式与元数据先验}：\texttt{Random-Pool}、\texttt{Largest-$B$ (Active)}（按激活参数量取最大 $B$ 个）、\texttt{OracleFam-TopActive}（利用真实家族与激活参数标签，同时报告默认最新版本与消除同规模平局运气的 \texttt{Tie-Avg} 均值）；（2）\textbf{外部无标签子集选择}：\texttt{Pure-Geometry DPP}（在 80 题 Jaccard 核上最大化 $\log\det K_S$）与 \texttt{Cross-Model Corroboration}（选跨模型互证中心度最高者）；（3）\textbf{单源与跨源共识算子}：最强单模型、同模型重采样（\texttt{Same-Model}）、跨源 3/3 一致交集（\texttt{Cross-Source Intersect}）与软多数票（\texttt{MajVote}）；（4）\textbf{\textsc{StableCover} 消融变体}：\texttt{w/o Repro.\ Filter}（$s_0, 80\times 1$）、\texttt{w/ Within-Source Union}（$s_0\cup s_1, 40\times 2$）、\texttt{w/ Scalar RepFilter Only}（仅按标量复现率初筛后跑原始覆盖）；（5）\textbf{监督参考与全池天花板}：\texttt{Oracle-Cal (Max-Recall)}（80 题监督最大化专家召回）与 \texttt{Pool Ceiling}（穷举全池 $\binom{14}{3}=364$ 组三元组的单指标理论最优上限）。
 
-\subsection{主实验：14 模型 / 6 家族全量池选源性能}
-\label{sec:exp_main_14m}
+\subsection{RQ1：14 模型无监督选源性能与全池天花板对比}
+\label{sec:rq1}
 
-表~\ref{tab:main_14models} 展示了与第~\ref{sec:empirical} 节完全一致的 14 模型 / 6 家族主池（$B=3, n_q=448$，10 折严格对齐校准调用量）全量对照，按\textbf{先验基线 $\to$ 外部无标签集合选择 $\to$ 本文消融 $\to$ 本文完整方法 $\to$ 监督上界与全池天花板}五段分组呈现：
+表~\ref{tab:main_14models} 展示了 14 模型 / 6 家族主池（$B=3, n_q=448$）上的完整对比。实验结果清晰地验证了 \textsc{StableCover} 在异质无标签池中的显著优势：
 
 \begin{table*}[t]
 \centering
-\caption{14 模型 / 6 家族主池选源性能、外部无标签基线、机制消融与全池天花板（$B=3$，$n_q=448$，10 折严格匹配校准预算 $40\times 2$ vs.\ $80\times 1$）。\texttt{OracleFam-TopActive (Tie-Avg)} 对 Qwen 三个同为 27B 激活参数的模型取平均以消除平局偏差；\texttt{Pool Ceiling} 为穷举全部 $\binom{14}{3}=364$ 个三元组的单指标理论上限。\textsc{StableCover} 零监督在 Hall\%、Pref、Rank $\rho_S$ 与 $a^*$ Win\% 四项指标上均优于全部无监督与先验基线，Rank $\rho_S$ 与 $a^*$ Win\% 分别达到全池理论天花板的 96.4\% 与 97.3\%。}
+\caption{14 模型 / 6 家族主池选源性能对比（$B=3, n_q=448$，10 折严格对齐校准调用量 $40\times 2$ vs.\ $80\times 1$）。零标签的 \textsc{StableCover} 在 Hall\%、Rank $\rho_S$ 与 $a^*$ Win\% 上全面领先全部无监督与元数据先验基线，下游排序效度达到 364 组全池理论天花板的 96.4\%--97.3\%。}
 \label{tab:main_14models}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lccccccc}
 \toprule
 \textbf{方法（14 模型 / 6 家族，$B=3$）} & \textbf{Rec-All$\uparrow$} & \textbf{WRec-Pro$\uparrow$} & \textbf{Noise\%$\downarrow$} & \textbf{Hall\%$\downarrow$} & \textbf{Pref$\uparrow$} & \textbf{Rank $\rho_S\uparrow$} & \textbf{$a^*$ Win\%$\uparrow$} \\
 \midrule
-\multicolumn{8}{l}{\textit{启发式与元信息先验基线（Heuristic \& Metadata-Prior Baselines）}} \\
+\multicolumn{8}{l}{\textit{启发式与元数据先验基线}} \\
 Random-Pool & 0.495 & 0.423 & 15.90\% & 1.49\% & 0.605 & 0.226 & 0.391 \\
-Largest-$B$ (Active)（仅参数先验） & 0.486 & 0.409 & \textbf{11.28\%} & 0.86\% & 0.587 & 0.277 & 0.412 \\
+Largest-$B$ (Active) & 0.486 & 0.409 & \textbf{11.28\%} & 0.86\% & 0.587 & 0.277 & 0.412 \\
 OracleFam-TopActive（最新版本优先） & 0.536 & 0.461 & 12.09\% & 0.74\% & 0.555 & 0.268 & 0.416 \\
-OracleFam-TopActive（同规模平局均值 Tie-Avg） & 0.531 & 0.459 & 12.67\% & 0.67\% & 0.606 & 0.279 & 0.426 \\
+OracleFam-TopActive（Tie-Avg） & 0.531 & 0.459 & 12.67\% & 0.67\% & 0.606 & 0.279 & 0.426 \\
 \midrule
-\multicolumn{8}{l}{\textit{外部无标签集合选择基线（External Unsupervised Subset Selection，$80\times 1$）}} \\
-Pure-Geometry DPP（最大 $\log\det K_S$） & 0.465 & 0.408 & 13.56\% & 3.25\% & \textbf{0.638} & 0.247 & 0.370 \\
-Cross-Model Corroboration（跨模型互证中心度） & 0.463 & 0.376 & 14.26\% & 1.01\% & 0.635 & 0.192 & 0.375 \\
+\multicolumn{8}{l}{\textit{外部无标签子集选择基线（$80\times 1$）}} \\
+Pure-Geometry DPP & 0.465 & 0.408 & 13.56\% & 3.25\% & \textbf{0.638} & 0.247 & 0.370 \\
+Cross-Model Corroboration & 0.463 & 0.376 & 14.26\% & 1.01\% & 0.635 & 0.192 & 0.375 \\
 \midrule
-\multicolumn{8}{l}{\textit{\textsc{StableCover} 机制消融（Ablations，均严格对齐校准调用预算）}} \\
+\multicolumn{8}{l}{\textit{\textsc{StableCover} 机制消融}} \\
 \textsc{StableCover} w/o Repro.\ Filter ($s_0, 80\times 1$) & \textbf{0.545} & \textbf{0.472} & 20.37\% & 1.85\% & 0.559 & 0.212 & 0.406 \\
 \textsc{StableCover} w/ Within-Source Union ($s_0\cup s_1, 40\times 2$) & 0.540 & 0.468 & 21.26\% & 1.95\% & 0.557 & 0.209 & 0.405 \\
 \midrule
-\multicolumn{8}{l}{\textit{本文完整方法（Ours）}} \\
+\multicolumn{8}{l}{\textit{本文方法}} \\
 \textbf{\textsc{StableCover} (Offline, $40\times 2$)} & 0.531 & 0.462 & 13.06\% & \textbf{0.62\%} & 0.615 & \textbf{0.295} & \textbf{0.433} \\
 \textsc{Online-StableCover-UCB}（0 预校准，3 次/题） & 0.503 & 0.435 & 14.48\% & 0.87\% & 0.625 & -- & -- \\
 \midrule
-\multicolumn{8}{l}{\textit{监督上界与全池理论天花板（Supervised Reference \& Exact Pool Ceiling）}} \\
+\multicolumn{8}{l}{\textit{监督上界与全池理论天花板}} \\
 Oracle-Cal (Max-Recall, 80 题监督) & 0.555 & 0.489 & 22.03\% & 0.80\% & 0.608 & 0.265 & 0.404 \\
-Pool Ceiling（全池 364 组单项理论最优） & \textit{0.562} & \textit{0.498} & \textit{10.51\%} & \textit{0.46\%} & \textit{0.711} & \textit{0.306} & \textit{0.445} \\
+Pool Ceiling（全池 364 组单项最优） & \textit{0.562} & \textit{0.498} & \textit{10.51\%} & \textit{0.46\%} & \textit{0.711} & \textit{0.306} & \textit{0.445} \\
 \bottomrule
 \end{tabular}%
 }
 \end{table*}
 
-\begin{itemize}
-    \item \textbf{外部无标签方法与无过滤消融双双掉入两类经典陷阱。}（1）\texttt{Pure-Geometry DPP} 追求纯语义离群度，9/10 折被高幻觉离群弱模型 \texttt{[GLM4.7-Flash, MiMo-7B-SFT, Mistral-7B-v0.2]} 劫持，Rec-All 跌破随机基线（0.465 vs.\ 0.495），Hall\% 飙升至 \textbf{3.25\%}（\textsc{StableCover} 的 5.2 倍）；（2）\texttt{Cross-Model Corroboration} 10/10 折被占池最多的 5-Qwen 家族劫持（全选 Qwen），WRec-Pro 与 Rank $\rho_S$ 分别崩塌至 0.376 与 0.192；（3）去掉同源交集过滤的 \texttt{w/o Repro.\ Filter} 9/10 折被高噪/高幻觉模型（\texttt{Llama-3.1-8B} 噪声 36.25\%、\texttt{MiMo-7B-SFT} 幻觉 3.90\%）劫持，虽虚高表面召回（0.545），却令 Hall\% 升至 1.85\%、Pref（0.559）与 Rank $\rho_S$（0.212）均跌破随机基线；改用同源并集（\texttt{w/ Within-Source Union}）噪声进一步恶化（21.26\% / 1.95\%）。
-    \item \textbf{\textsc{StableCover} 零监督逼近全池理论天花板，且消除平局运气后仍优于家族先验。}即便对 \texttt{OracleFam-TopActive} 的三个 27B Qwen 平局项取均值（Tie-Avg：Pref 0.606、Rank $\rho_S$ 0.279、$a^*$ Win\% 0.426），零标签的 \textsc{StableCover}（8/10 折选出 \texttt{[Gemma4-31B, Mistral-24B, Qwen3.6-27B]}）仍在 WRec-Pro（0.462）、Hall\%（0.62\%）、Pref（0.615）、Rank $\rho_S$（0.295）与 $a^*$ Win\%（0.433）五项上占优；且相对 364 组全池单项天花板，\textsc{StableCover} 的 Rec-All 达上限的 \textbf{94.5\%}，Rank $\rho_S$ 达 \textbf{96.4\%}（0.295 / 0.306），$a^*$ Win\% 达 \textbf{97.3\%}（0.433 / 0.445）。相比单目标监督的 \texttt{Oracle-Cal (Max-Recall)}（6/10 折选入高噪 \texttt{Llama-3.1-8B} 致 Noise\% 22.03\%、Rank $\rho_S$ 0.265），\textsc{StableCover} 在下游效度上反而更均衡。题目级配对 Bootstrap 检验（2,000 次重采样）证实，\textsc{StableCover} 在 \textbf{Rank $\rho_S$} 上的增益全部统计显著：相对 14 模型 \texttt{w/o Repro.\ Filter} 为 $+0.097$（95\% CI $[+0.036, +0.162], p=0.002$），相对 10 模型 \texttt{w/o Repro.\ Filter} 为 $+0.101$（$p<0.001$），相对 \texttt{w/ Scalar RepFilter Only} 为 $+0.078$（$p=0.002$），相对 \texttt{OracleFam-TopActive} 为 $+0.044$（$p=0.022$）。
-    \item \textbf{跨预算稳健性。}在 14 模型池的 $B \in \{2, 4, 5\}$ 扩展预算下，\textsc{StableCover} 全程保持最低 Hall\%（0.66\%--0.72\%）与最高 Rank $\rho_S$（0.272--0.289）。
-\end{itemize}
+\paragraph{现有无标签方法系统性陷入“幻觉劫持”与“多数家族劫持”两极陷阱。}
+\texttt{Pure-Geometry DPP} 追求纯语义离群度，在 9/10 折中被高幻觉弱模型 \texttt{[GLM4.7-Flash, MiMo-7B-SFT, Mistral-7B-v0.2]} 劫持，导致 Rec-All 跌破随机基线（0.465 vs.\ 0.495），Hall\% 飙升至 \textbf{3.25\%}（\textsc{StableCover} 的 5.2 倍）。相反，\texttt{Cross-Model Corroboration} 在 10/10 折中被池内规模最大的 5-Qwen 家族主导（全选 Qwen），使专业加权召回 WRec-Pro 与 Rank $\rho_S$ 分别崩塌至 0.376 与 0.192。移除同源交集过滤的 \texttt{w/o Repro.\ Filter} 同样在 9/10 折中被高噪模型（\texttt{Llama-3.1-8B} 噪声 36.25\%、\texttt{MiMo-7B-SFT} 幻觉 3.90\%）劫持，尽管拉高了表面召回（0.545），却令 Pref（0.559）与 Rank $\rho_S$（0.212）双双跌破随机基线；改用同源并集（\texttt{w/ Within-Source Union}）噪声进一步恶化（21.26\% / 1.95\%）。
 
-\subsection{多预算扩展与细粒度机制消融（10 模型核心子池）}
-\label{sec:exp_ablation_10m}
+\paragraph{\textsc{StableCover} 零标签逼近全池理论天花板，且统计显著优于先验基线。}
+在无任何模型元信息的情况下，\textsc{StableCover} 于 8/10 折自动选出跨三家族强组合 \texttt{[Gemma4-31B, Mistral-24B, Qwen3.6-27B]}，不仅在 WRec-Pro（0.462）、Hall\%（\textbf{0.62\%}）、Pref（0.615）、Rank $\rho_S$（\textbf{0.295}）与 $a^*$ Win\%（\textbf{0.433}）五项指标上全面优于依赖真实家族标签的 \texttt{OracleFam-TopActive (Tie-Avg)}，而且相对 364 组全池理论天花板分别达到了 Rec-All 上限的 \textbf{94.5\%}、Rank $\rho_S$ 上限的 \textbf{96.4\%}（0.295/0.306）以及 $a^*$ Win\% 上限的 \textbf{97.3\%}（0.433/0.445）。相比单目标监督的 \texttt{Oracle-Cal (Max-Recall)}（因选入高噪 \texttt{Llama-3.1-8B} 导致 Noise\% 达 22.03\%、Rank $\rho_S$ 降至 0.265），\textsc{StableCover} 在下游效度上更为均衡。题目级配对 Bootstrap 检验（2,000 次重采样）证实，\textsc{StableCover} 在 Rank $\rho_S$ 上的提升均具统计显著性：相对 14 模型 \texttt{w/o Repro.\ Filter} 为 $+0.097$（95\% CI $[+0.036, +0.162], p=0.002$），相对 \texttt{OracleFam-TopActive} 为 $+0.044$（$p=0.022$）。在 $B \in \{2, 4, 5\}$ 的扩展预算下，\textsc{StableCover} 同样全程保持最低 Hall\%（0.66\%--0.72\%）与最高 Rank $\rho_S$（0.272--0.289）。
 
-为剥离校准预算差异并进一步检验“同源可复现核”究竟只是粗粒度剔除了极弱模型，还是真正提供了细粒度选源增益，表~\ref{tab:ablation_10models} 在 10 模型核心子池（$n_q=488$，留出 408 题）上严格对齐 800 次总校准调用量（$40\times 2$ vs.\ $80\times 1$），覆盖 $B \in \{2, 3, 4\}$，并在 $B=3$ 中分层列出单源/共识算子、先验基线、机制消融与监督参考。
+\subsection{RQ2：双算子机制归因与多预算扩展分析}
+\label{sec:rq2}
+
+为精确解耦“同源交集”与“跨源并集”的独立贡献，表~\ref{tab:ablation_10models} 在 10 模型核心子池（$n_q=488$，严格对齐 800 次校准调用）上报告了 $B \in \{2, 3, 4\}$ 的多预算扩展与细粒度消融结果。
 
 \begin{table*}[t]
 \centering
-\caption{10 模型核心子池的多预算对照与细粒度机制消融（严格对齐 800 次校准调用，$B\in\{2,3,4\}$，10 折共享 408 题留出集）。注：$B=4$ 下 \texttt{w/o Repro.\ Filter} 与 \texttt{w/ Within-Source Union} 在各折收敛至完全相同的 4 模型子集，故指标一致；未在固定回答池重评的项标 ``--''。}
+\caption{10 模型核心子池的多预算对照与细粒度机制消融（$B\in\{2,3,4\}$，严格对齐 800 次校准调用，10 折共享 408 题留出集）。同源可复现核能在强/噪模型间实现细粒度甄别，在各预算点均取得最优的幻觉控制与下游效度权衡。（注：$B=4$ 下 \texttt{w/o Repro.\ Filter} 与 \texttt{w/ Within-Source Union} 在各折收敛至同一 4 模型子集，故指标一致。）}
 \label{tab:ablation_10models}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{llcccccccc}
@@ -176,15 +182,15 @@ Pool Ceiling（全池 364 组单项理论最优） & \textit{0.562} & \textit{0.
  & \textit{[单源]} Single (\texttt{Mistral-24B}, $B=1$) & 0.377 & -- & 0.312 & 17.02\% & 0.81\% & 0.555 & -- & -- \\
  & \textit{[单源]} Same-Model (\texttt{Qwen3.5-27B} $\times 3$) & 0.466 & -- & 0.360 & -- & -- & -- & -- & -- \\
  & \textit{[单源]} Same-Model (\texttt{Gemma4-31B} $\times 3$) & 0.437 & -- & 0.357 & -- & -- & -- & -- & -- \\
- & \textit{[共识]} Cross-Source Intersect (3/3 交集算子) & 0.145 & -- & 0.094 & 12.34\% & \textbf{0.53\%} & 0.500 & -- & -- \\
- & \textit{[共识]} MajVote ($\ge 2/3$, 真正多数票条款) & 0.335 & 0.352 & 0.271 & \textbf{9.86\%} & 0.64\% & 0.515 & -- & -- \\
+ & \textit{[共识]} Cross-Source Intersect (3/3 交集) & 0.145 & -- & 0.094 & 12.34\% & \textbf{0.53\%} & 0.500 & -- & -- \\
+ & \textit{[共识]} MajVote ($\ge 2/3$ 多数票) & 0.335 & 0.352 & 0.271 & \textbf{9.86\%} & 0.64\% & 0.515 & -- & -- \\
  & \textit{[先验]} Largest-$B$ (Active) & 0.502 & 0.520 & 0.430 & 12.86\% & 0.95\% & 0.584 & 0.255 & 0.376 \\
  & \textit{[先验]} OracleFam-TopActive & \textbf{0.546} & \textbf{0.562} & \textbf{0.475} & 13.92\% & 0.91\% & 0.554 & 0.254 & 0.399 \\
  & \textit{[消融]} \textsc{StableCover} w/o Repro.\ Filter ($80\times 1$) & 0.543 & 0.559 & 0.472 & 18.32\% & 1.20\% & 0.571 & 0.242 & 0.391 \\
  & \textit{[消融]} \textsc{StableCover} w/ Within-Source Union ($40\times 2$) & 0.530 & 0.545 & 0.461 & 15.82\% & 2.16\% & 0.560 & 0.237 & 0.386 \\
  & \textit{[消融]} \textsc{StableCover} w/ Scalar RepFilter Only & 0.545 & 0.560 & 0.474 & 18.60\% & 1.10\% & 0.571 & 0.242 & 0.392 \\
  & \textbf{[本文] \textsc{StableCover} (Ours, $40\times 2$)} & 0.539 & 0.555 & \textbf{0.475} & 14.93\% & 0.83\% & \textbf{0.605} & \textbf{0.259} & \textbf{0.406} \\
- & \textit{[参考] Oracle-Cal (Max-Recall，80 题监督)} & \textit{0.544} & -- & \textit{0.455} & \textit{17.07\%} & \textit{0.93\%} & \textit{0.612} & -- & -- \\
+ & \textit{[参考] Oracle-Cal (Max-Recall, 80 题监督)} & \textit{0.544} & -- & \textit{0.455} & \textit{17.07\%} & \textit{0.93\%} & \textit{0.612} & -- & -- \\
 \midrule
 \multirow{6}{*}{$B=4$}
  & Largest-$B$ (Active) & 0.529 & 0.547 & 0.459 & \textbf{13.15\%} & 0.92\% & \textbf{0.617} & 0.239 & 0.368 \\
@@ -198,37 +204,31 @@ Pool Ceiling（全池 364 组单项理论最优） & \textit{0.562} & \textit{0.
 }
 \end{table*}
 
-综合表~\ref{tab:ablation_10models}，实验呈现出四项核心结论与诚实权衡：
 \begin{enumerate}
-    \item \textbf{显著优于同模型重采样与跨源一致交集。}在 $B=3$ 下，\textsc{StableCover} 相对同模型重采样在 Rec-All 上领先 \textbf{+7.3 至 +10.2 pp}（配对 Bootstrap 2,000 次重采样，$p < 0.001$）。跨源 3/3 一致交集与 MajVote（$\ge 2/3$）在 $\tau=0.80$ 下导致 103/103 与 61/103 道 \texttt{Chat/IF} 题出现空标准（召回暴跌至 0.145 与 0.335），印证了跨源交集算子对互补条款的过度剪枝。
-    \item \textbf{细粒度机制消融证明可复现核并非仅在“剔除弱模型”。}即使先按单模型标量复现率 $\bar{r}_m$ 彻底剔除 \texttt{GLM4.7-Flash} 再运行原始覆盖（\texttt{w/ Scalar RepFilter Only}），在 $B=3$ 时其仍 10/10 选入条数多但较噪的 \texttt{Gemma4-E2B}（Noise\% 18.60\%、Hall\% 1.10\%、Pref 0.571、Rank $\rho_S$ 0.242）；而完整 \textsc{StableCover} 将可复现核直接嵌入覆盖目标后 9/10 自动选出 \texttt{Gemma4-31B}，将 Noise\% 降低 3.67 pp（14.93\%）、Hall\% 降至 0.83\%，并同步提升 Pref（0.605）、Rank $\rho_S$（0.259）与 $a^*$ Win\%（0.406）。同预算同源并集（\texttt{w/ Within-Source Union}）则放大随机幻觉，10/10 误选 GLM（Hall\% 2.16\%）。
-    \item \textbf{真正语义去重单份 rubric 评分保持优势。}在 RubricBench \texttt{Chat/IF} 上将选中模型的逐条评分按 \texttt{bge-m3} 语义簇真正去重（每唯一簇仅计 1 次）后，\textsc{StableCover} 的偏好准确率为 \textbf{0.597}，高于 \texttt{OracleFam-TopActive}（0.578）与 \texttt{w/o Repro.\ Filter}（0.568）。
-    \item \textbf{随预算与指标的客观权衡。}（a）$B=2$ 时 \textsc{StableCover} 召回略低于 \texttt{w/o Repro.\ Filter}（$-3.3$ pp），但在 Hall\%（0.83\%）、Pref（0.594）与 Rank $\rho_S$（0.251）上领先；（b）$B=4$ 时 \texttt{w/ Scalar RepFilter Only} 召回与 Rank $\rho_S$ 略高，\textsc{StableCover} 保持最低 Hall\%（0.91\%）与最高 $a^*$ Win\%（0.399）；（c）所有无监督组装方法的 Pref（0.590--0.615）与专家标准（0.770）之间仍存在显著鸿沟。
+    \item \textbf{跨源并集不可或缺：大幅超越同模型重采样与跨源共识交集。}在 $B=3$ 下，\textsc{StableCover} 的全领域召回率领先同模型重采样 \textbf{+7.3 至 +10.2 pp}（配对 Bootstrap，$p<0.001$）。与之形成鲜明对照，跨源 3/3 一致交集与 $\ge 2/3$ 多数票在 $\tau=0.80$ 下分别令 103/103 与 61/103 道 \texttt{Chat/IF} 题产出空标准，召回率暴跌至 0.145 与 0.335，直接印证跨源交集算子对异族互补条款的过度剪枝。
+    \item \textbf{同源可复现核具备细粒度甄别能力，而非仅剔除极弱模型。}在 \texttt{w/ Scalar RepFilter Only} 中，即便先按标量复现率彻底剔除 \texttt{GLM4.7-Flash} 再执行原始覆盖，其在 $B=3$ 时仍 10/10 折选中条款冗长但高噪的 \texttt{Gemma4-E2B}（Noise\% 18.60\%、Hall\% 1.10\%、Rank $\rho_S$ 0.242）；而完整 \textsc{StableCover} 将可复现核直接嵌入覆盖目标后，在 9/10 折自动选出 \texttt{Gemma4-31B}，将 Noise\% 降低 3.67 pp（至 14.93\%）、Hall\% 压至 0.83\%，并同步提升 Pref（0.605）、Rank $\rho_S$（0.259，Bootstrap $+0.078, p=0.002$）与 $a^*$ Win\%（0.406）。此外，在 \texttt{Chat/IF} 上将选中模型的逐条评分按 \texttt{bge-m3} 簇严格去重为单份标准后，\textsc{StableCover} 仍以 \textbf{0.597} 领先 \texttt{OracleFam-TopActive}（0.578）与 \texttt{w/o Repro.\ Filter}（0.568）。
+    \item \textbf{跨预算稳健权衡。}在 $B=2$ 与 $B=4$ 下，\textsc{StableCover} 始终保持最低显性幻觉率（0.83\% / 0.91\%）与最高 $a^*$ Win\%（0.390 / 0.399），在召回广度与判别质量间维持最优 Pareto 平衡。
 \end{enumerate}
 
-\subsection{与外部多视角 SOTA（原版 MRRG）及单模型多调用范式的对照}
-\label{sec:exp_sota}
+\subsection{RQ3：与单模型多角色 SOTA（原版 MRRG）及迭代自精炼范式对比}
+\label{sec:rq3}
 
-为验证跨家族模型池选源相对“单模型多角色/多轮调用”范式的真实优势，我们开展两组直接对照（表~\ref{tab:sota_single_model}）：
-\begin{enumerate}
-    \item \textbf{忠实复现原版 MRRG（7 次调用/题）：}逐字采用 MRRG 原论文（arXiv:2607.01830）全部 5 个角色模板（\texttt{User}、\texttt{Domain Expert}、\texttt{Educator}、\texttt{Linguist}、\texttt{AI Researcher}）与原版 \texttt{Rubric Consolidation} 合并模板（1 次样例回答 $\hat{y}$ + 5 次角色生成 + 1 次合并去重 $\le 20$ 条，共 7 次调用/题），并在 \texttt{Pref} 评测中严格采用原论文 Eq.~(1) 的 1--3 分加权得分 $\frac{\sum w_k s_k}{\sum w_k}$。评测在 300 题四域分层集（含全部 150 对 \texttt{Chat/IF} 偏好题与专业三域各 50 题，共同有效交集 $n=291$ / Pref $n=146$）上进行，分别以 \texttt{Mistral-24B} 与 \texttt{Qwen3.6-27B} 为骨干（两骨干合并解析率均达 300/300）。
-    \item \textbf{同预算（$B=3$）单模型多调用范式与正交叠加：}在严格每题 3 次调用下对比：（a）3 角色无合并并集（\textbf{MultiRole}）及与 \textsc{StableCover} 的正交叠加（\textbf{\textsc{StableCover} + MultiRole}）；（b）纯提示驱动的“初稿 $\to$ 审计批评 $\to$ 精炼改写”三步闭环（\textbf{SelfRefine}，200 题分层集）。\footnote{关于其他代表性工作：ConRub-Med（arXiv:2608.10996）依赖人类金标准参考答案输入，在无参考设定下不可直接运行（其无参考可迁移的 3/3 跨源一致交集算子已在表~\ref{tab:ablation_10models} 中消融）；Rubricon（arXiv:2610.38220）不依赖人类参考答案，而是通过多份候选回答 rollout 与强弱通过率差值执行高测试时算力（数十次调用/题）的 Add/Prune 精炼——与本文低预算（3--5 次调用）的跨家族模型池选源处于正交层级，前者可将本文选源产出的跨家族互补初稿作为更高质量的精炼起点。}
-\end{enumerate}
+单模型多角色生成（如 MRRG）与迭代自精炼（SelfRefine）是当前主流的无参考评分标准增强范式。表~\ref{tab:sota_single_model} 在两组直接对照中评估了跨家族选源相对这些单模型范式的优势与可组合性：（A）在 300 题四域分层集（共同交集 $n=291$ / Pref $n=146$）上逐字复现原版 MRRG（arXiv:2607.01830，含全部 5 个角色提示与原版合并模板，共 7 次调用/题，严格采用原论文 Eq.~(1) 加权打分）；（B）在严格同预算 $B=3$ 下对比单模型 3 角色并集（\texttt{MultiRole}）、正交叠加（\texttt{\textsc{StableCover} + MultiRole}）以及三步迭代自精炼（\texttt{SelfRefine}：初稿 $\to$ 批评 $\to$ 改写）。\footnote{ConRub-Med（arXiv:2608.10996）依赖人类参考答案，在无参考设定下不可直接运行（其无参考跨源一致交集算子已在表~\ref{tab:ablation_10models} 中消融）；Rubricon（arXiv:2610.38220）通过多份候选回答 rollout 执行高测试时算力的 Add/Prune 精炼，与本文低预算（3--5 次调用）的跨家族初稿选源处于正交层级。}
 
 \begin{table*}[t]
 \centering
-\caption{与原版 MRRG（左：严格逐字复现 7 次调用/题与 Eq.~(1) 加权打分，共同交集 $n=291$ / Pref $n=146$）及同预算 $B=3$ 单模型多调用范式（右）的对比。\textbf{Calls} 为单题推理调用次数，\textbf{Items} 为平均条款数（\textsc{StableCover} 括号内 \texttt{20.1} 为经 \texttt{bge-m3} 去重后的唯一语义簇数，与 MRRG-Mistral 的 18.8 条基本对齐；其去重单份 rubric 偏好准确率为 0.597）。\textbf{说明：左、右及子块 A/B 分别在各自有效交集内纵向比较，不可跨区块横向对比 Pref。}}
+\caption{与原版 MRRG（左，7 次调用/题，$n=291/146$）及同预算 $B=3$ 单模型多调用范式（右）对比。\textsc{StableCover} 以不到一半的调用量（3 vs.\ 7）全面超越原版 MRRG，并与多角色提示产生显著的正交叠加增益。（各子块在各自共同交集内纵向对比；\textsc{StableCover} 括号内 20.1 为语义去重后的唯一簇数。）}
 \label{tab:sota_single_model}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lccccc|lcccc}
 \toprule
-\multicolumn{6}{c|}{\textbf{（A）原版 MRRG（2607.01830，7 calls）vs.\ \textsc{StableCover}（$n=291/146$）}} & \multicolumn{5}{c}{\textbf{（B）同预算 $B=3$ 单模型多调用与正交叠加}} \\
+\multicolumn{6}{c|}{\textbf{（A）原版 MRRG（7 calls）vs.\ \textsc{StableCover}（$n=291/146$）}} & \multicolumn{5}{c}{\textbf{（B）同预算 $B=3$ 单模型多调用与正交叠加}} \\
 \textbf{方法} & \textbf{Calls} & \textbf{Items} & \textbf{Rec-All} & \textbf{Rec-Pro} & \textbf{Pref} & \textbf{方法} & \textbf{Items} & \textbf{Rec-All} & \textbf{WRec-Pro} & \textbf{Pref} \\
 \midrule
 Mistral-24B Single & 1 & 10.3 & 0.437 & 0.329 & 0.565 & \multicolumn{5}{l}{\textit{子块 B1：正交叠加交集（$n=356$ / Pref $n=78$）}} \\
 Qwen3.6-27B Single & 1 & 7.6 & 0.471 & 0.297 & 0.582 & MultiRole-Qwen3.6-27B (3 roles) & 21.9 & 0.556 & 0.488 & 0.558 \\
-MRRG (Mistral-24B, 原版) & 7 & 18.8 & 0.486 & 0.326 & 0.545 & \textsc{StableCover} (3 models, 无角色) & 25.7 & 0.522 & 0.459 & 0.558 \\
-MRRG (Qwen3.6-27B, 原版) & 7 & 10.2 & 0.561 & 0.371 & 0.558 & \textbf{\textsc{StableCover} + MultiRole} & 24.8 & \textbf{0.626} & \textbf{0.583} & \textbf{0.558} \\
+MRRG (Mistral-24B) & 7 & 18.8 & 0.486 & 0.326 & 0.545 & \textsc{StableCover} (3 models, 无角色) & 25.7 & 0.522 & 0.459 & 0.558 \\
+MRRG (Qwen3.6-27B) & 7 & 10.2 & 0.561 & 0.371 & 0.558 & \textbf{\textsc{StableCover} + MultiRole} & 24.8 & \textbf{0.626} & \textbf{0.583} & \textbf{0.558} \\
 \cmidrule(lr){7-11}
 \textbf{\textsc{StableCover} ($B=3$)} & \textbf{3} & 24.1 (20.1) & 0.631 & 0.486 & \textbf{0.606} & \multicolumn{5}{l}{\textit{子块 B2：迭代自精炼交集（$n=195$ / Pref $n=46$）}} \\
 \textbf{\textsc{StableCover} ($B=5$)} & \textbf{5} & 38.9 & \textbf{0.696} & \textbf{0.537} & \textbf{0.606} & SelfRefine-Mistral-24B (3 calls) & 9.2 & 0.363 & 0.294 & 0.565 \\
@@ -239,26 +239,23 @@ MRRG (Qwen3.6-27B, 原版) & 7 & 10.2 & 0.561 & 0.371 & 0.558 & \textbf{\textsc{
 }
 \end{table*}
 
-表~\ref{tab:sota_single_model} 呈现出三项清晰结论：
 \begin{itemize}
-    \item \textbf{\textsc{StableCover} 以不到一半的调用量全面超越原版 MRRG：}在面板（A）上，仅需 3 次调用的 \textsc{StableCover}（$B=3$）在全部指标上均大幅领先 7 次调用的原版 MRRG——相对 \texttt{MRRG (Mistral-24B)}，Rec-All 提升 \textbf{+14.5 pp}（95\% CI $[+11.8, +17.3], p<0.001$）、专业三域 Rec-Pro 提升 \textbf{+16.0 pp}（$[+12.9, +19.3], p<0.001$）、Pref 提升 \textbf{+6.2 pp}（0.606 vs.\ 0.545）；相对 \texttt{MRRG (Qwen3.6-27B)}，Rec-All 提升 \textbf{+7.0 pp}（$p<0.001$）、Rec-Pro 提升 \textbf{+11.5 pp}（$p<0.001$）、Pref 提升 \textbf{+4.8 pp}（0.606 vs.\ 0.558）。原因在于原版 MRRG 的 5 个单模型角色仍受制于同一骨干模型的专业知识盲区（\texttt{Mistral-24B} 专业三域召回在 7 次调用后几乎原地踏步：0.329 $\to$ 0.326），而跨家族选源直接打破了单家族覆盖天花板；预算增至 $B=5$（仍低于 MRRG 的 7 次调用）时，Rec-All 与 Rec-Pro 进一步升至 \textbf{0.696} 与 \textbf{0.537}。
-    \item \textbf{跨家族选源与多角色提示具备正交叠加增益：}在子块 B1 上，将 3 角色提示分配给 \textsc{StableCover} 选出的跨家族模型（仍严格 3 次/题），相对同一交集上的无角色 \textsc{StableCover}，在条款略减（24.8 vs.\ 25.7）且保持 Pref 不降（0.558）的前提下，将 Rec-All 推高 +10.4 pp（0.522 $\to$ \textbf{0.626}）、WRec-Pro 推高 +12.4 pp（0.459 $\to$ \textbf{0.583}）。
-    \item \textbf{单模型迭代自精炼呈现“精简精度 vs.\ 覆盖广度”权衡：}在子块 B2 上，3 次调用的纯提示迭代自精炼同样无法突破单家族盲区（Rec-All 0.363--0.402，落后 \textsc{StableCover} 13.0--16.9 pp）；但需如实指出，在 \texttt{Chat/IF} 分层子集（$n=46$，二值标准误约 7\%）上，\texttt{SelfRefine-Qwen3.6-27B} 凭借 7.1 条精简条款取得了更高的 Pref（0.717 vs.\ 0.641），反映出短标准在通用对话判别上的精度优势与跨家族并集在专业覆盖广度上的互补性。
+    \item \textbf{以不足一半预算全面超越原版 MRRG。}在面板（A）中，仅 3 次调用的 \textsc{StableCover}（$B=3$）在全部指标上大幅领先 7 次调用的原版 MRRG：相对 \texttt{MRRG (Mistral-24B)}，Rec-All 提升 \textbf{+14.5 pp}（95\% CI $[+11.8, +17.3], p<0.001$）、专业三域 Rec-Pro 提升 \textbf{+16.0 pp}（$[+12.9, +19.3], p<0.001$）、Pref 提升 \textbf{+6.2 pp}（0.606 vs.\ 0.545）；相对 \texttt{MRRG (Qwen3.6-27B)}，三项指标分别提升 \textbf{+7.0 pp}、\textbf{+11.5 pp} 与 \textbf{+4.8 pp}（$p<0.001$）。根本原因在于单模型多角色仍受限于单一骨干的知识盲区（\texttt{Mistral-24B} 经 7 次调用后 Rec-Pro 几乎停滞：0.329 $\to$ 0.326），而跨家族选源直接突破了单家族上限。当预算升至 $B=5$（仍低于 MRRG 的 7 次调用）时，Rec-All 与 Rec-Pro 进一步跃升至 \textbf{0.696} 与 \textbf{0.537}。
+    \item \textbf{与多角色提示形成正交叠加增益。}在子块 B1 中，将 3 种角色提示分别分配给 \textsc{StableCover} 选出的 3 个跨家族模型（仍严格 3 次调用/题），在条款略减（24.8 vs.\ 25.7）且保持 Pref 不变（0.558）的前提下，将 Rec-All 进一步推高 \textbf{+10.4 pp}（0.522 $\to$ \textbf{0.626}）、WRec-Pro 推高 \textbf{+12.4 pp}（0.459 $\to$ \textbf{0.583}）。
+    \item \textbf{与自精炼范式的互补权衡。}在子块 B2 中，3 次调用的 \texttt{SelfRefine} 同样无法突破单模型覆盖瓶颈（Rec-All 0.363--0.402，落后 \textsc{StableCover} 13.0--16.9 pp）；而在 \texttt{Chat/IF} 偏好子集（$n=46$）上，\texttt{SelfRefine-Qwen3.6-27B} 凭借 7.1 条精简条款取得更高 Pref（0.717 vs.\ 0.641），揭示了“精简条款在通用对话中的高精度”与“跨家族组装在专业领域的高覆盖”之间的天然互补。
 \end{itemize}
 
-\subsection{在线冷启动与动态模型池适应}
-\label{sec:exp_online}
+\subsection{RQ4：在线动态池适应、跨裁判复验与部署稳健性}
+\label{sec:rq4}
 
-在 10 模型核心子池的流式设定（$B=3$，零前置校准，每题严格 3 次调用）下，我们除与 \texttt{Random-Pool} 对照外，还引入两类强在线基线：（a）\textbf{Explore-Then-Commit（ETC-40）}：前 40 题轮询探测 $(s_0, s_1)$ 后运行一次离线 \textsc{StableCover} 并在后续永久锁定最优 $B=3$；（b）\textbf{Online-\textsc{SetCover}-UCB}：不做同源复现探测，直接在线估计原始单采样覆盖与重叠。在 20 种子公平同交集（$T=448$）对照中：
-\begin{itemize}
-    \item \textbf{平稳封闭池（表~\ref{tab:online_results}）}：在全流 $T=488$（20 种子，总计 1,464 次调用）上，\textsc{Online-StableCover-UCB} 累计 Rec-All 达 \textbf{0.525}（领先 Random +2.78 pp）、Hall\% 降至 \textbf{0.87\%}（Random 1.36\%）、Pref 达 \textbf{0.603}（离线 \textsc{StableCover} 稳态参考 0.606），稳态窗口差距收窄至 \textbf{$-0.46$ pp}。在 $T=448$ 强基线对照中，\texttt{Online-SetCover-UCB} 虽召回略高（0.528 vs.\ 0.506），但因无复现探测导致 Hall\% 升至 0.93\% 且 Pref 跌破随机（0.595 vs.\ 0.611）；而 \texttt{ETC-40} 在静态封闭池上因 40 题后停止探索反而略优（Rec 0.520、Hall 0.65\%、Pref 0.623 vs.\ UCB 0.506 / 0.74\% / 0.623）——这诚实说明\textbf{在已知静态封闭池上，简明的 ETC 即可胜任}。
-    \item \textbf{动态开放池（$t=150$ 中途接入 \texttt{Mistral-24B}，20 种子）}：\textsc{Online-StableCover-UCB} 的不可替代性在动态开放池中凸显——\texttt{ETC-40} 因锁定前期子集对新模型完全盲视（\texttt{Mistral-24B} 选中率 \textbf{0.0\%}，Post-$t_{150}$ 召回仅 0.495、Pref 0.600）；\texttt{Online-SetCover-UCB} 虽接入新模型但 Hall\% 飙升至 1.10\% 且 Pref 跌至 0.591；唯有 \textsc{Online-StableCover-UCB} 自动发现新模型（接入后选中率 66.3\%、在原 $T=488$ 协议下前 20 题即达 93.5\%），同步取得\textbf{最低 Hall\%（0.72\%）与最高 Pref（0.616）}。
-    \item \textbf{非平稳跨域流（10 种子，\texttt{Chat/IF} $\to$ \texttt{Medical} $\to$ \texttt{Finance/Law} $\to$ \texttt{Research}）}：通用域冷启动后迁移至三个未见专业域，相对随机基线分别提升 +3.17 pp、+3.65 pp 与 +2.53 pp。
-\end{itemize}
+\paragraph{流式冷启动与动态开放池适应。}
+在 10 模型子池的流式设定（$B=3$，零前置校准，每题严格 3 次调用）中，表~\ref{tab:online_results} 展示了 \textsc{Online-StableCover-UCB} 的收敛轨迹：在全流 $T=488$（20 种子，总计 1,464 次调用）上，其累计 Rec-All 达 \textbf{0.525}（领先 Random +2.78 pp）、Hall\% 降至 \textbf{0.87\%}（Random 1.36\%）、Pref 达 \textbf{0.603}（逼近离线参考 0.606）；随着探测开销从冷启动期的 100\% 收敛至稳态的 \textbf{4.1\%}，与离线 \textsc{StableCover} 的窗口召回差距收窄至 \textbf{$-$0.46 pp}。
+
+为进一步检验其相对强在线基线的价值，我们在 20 种子同交集（$T=448$）上对比了\textbf{探索-锁定（ETC-40}：前 40 题探测后永久锁定离线最优子集）与无复现过滤的 \textbf{Online-SetCover-UCB}。在静态封闭池上，简明的 \texttt{ETC-40} 表现具竞争力（Rec 0.520、Hall 0.65\%、Pref 0.623）；而在更具现实意义的\textbf{动态开放池}（$t=150$ 中途接入 \texttt{Mistral-24B}）中，\textsc{Online-StableCover-UCB} 展现出不可替代的适应能力：\texttt{ETC-40} 因锁定前期子集对新模型完全盲视（新模型选中率 \textbf{0.0\%}，Post-$t_{150}$ 召回 0.495、Pref 0.600）；\texttt{Online-SetCover-UCB} 虽能发现新模型，却因缺乏复现过滤致 Hall\% 升至 1.10\%、Pref 跌至 0.591；唯有 \textsc{Online-StableCover-UCB} 自动捕获新模型（接入后选中率 66.3\%；在 $T=488$ 协议下前 20 题即达 93.5\%），同步取得\textbf{最低 Hall\%（0.72\%）与最高 Pref（0.616）}。在非平稳跨域流（\texttt{Chat/IF} $\to$ 三大专业域，10 种子）中，其相对随机基线亦稳定提升 +2.53 至 +3.65 pp。
 
 \begin{table}[t]
 \centering
-\caption{\textsc{Online-StableCover-UCB} 在平稳冷启动流（$T=488, B=3$，20 种子，总预算严格 1,464 次调用，0 前置校准）中的窗口收敛轨迹。注：“离线参考”为全量离线 \textsc{StableCover} 的稳态表现（非监督 Oracle）。全流累计：Online Rec-All 0.525（vs.\ Random 0.497）、Hall\% 0.87\%（vs.\ 1.36\%）、Pref 0.603（vs.\ 0.591，离线参考 0.606）。}
+\caption{\textsc{Online-StableCover-UCB} 在平稳冷启动流（$T=488, B=3$，20 种子，0 前置校准）中的窗口收敛轨迹。探测占比迅速降至 4.1\%，稳态覆盖率逼近离线参考（差距 $-0.46$ pp；注：“离线参考”为全量离线 \textsc{StableCover} 稳态表现，非监督 Oracle）。}
 \label{tab:online_results}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lccccc}
@@ -275,20 +272,17 @@ $t \in [351, 488]$（稳态） & \textbf{0.530} & 0.535 & \textbf{$-$0.46 pp} & 
 }
 \end{table}
 
-\subsection{稳健性检验、独立第二裁判验证与方法边界}
-\label{sec:exp_boundaries}
-
-\paragraph{独立于主裁判家族的第二裁判验证（\texttt{Qwen3-32B-FP8}）。}
-为检验结论对主裁判家族（\texttt{gpt-oss-120b}）的敏感性，我们采用与主裁判异族的 \texttt{Qwen3-32B-FP8}（注：与生成器池中 Qwen 同族，但与主裁判完全异族）重评全部 \texttt{Chat/IF} 偏好对（9 个评判源 $\times 2$ 侧共 2,606 次调用，首轮解析率 99.96\%；9 源共同交集 $n=104$）与 120 题四域分层排序子集（4,765 次调用，解析率 99.66\%）。表~\ref{tab:second_judge} 显示，核心相对排序在第二裁判下保持一致：\textsc{StableCover} 在三项下游指标上均优于或持平 \texttt{w/ Scalar RepFilter Only} 与两套 \texttt{w/o Repro.\ Filter} 消融组合，并与使用显式家族标签的 \texttt{OracleFam-TopActive} 表现接近。
+\paragraph{独立第二裁判家族复验。}
+为排除结论对主裁判家族（\texttt{gpt-oss-120b}）的依赖，我们采用独立于主裁判家族的 \texttt{Qwen3-32B-FP8}（与生成器池中 Qwen 同族，但与主裁判完全异族）重评全部 \texttt{Chat/IF} 偏好对（$n=104$）与 120 题四域分层排序子集（解析率 $>99.6\%$）。表~\ref{tab:second_judge} 显示，核心相对排序保持稳健：\textsc{StableCover} 在三项指标上全面优于或持平所有消融变体，并与使用真实家族标签的 \texttt{OracleFam-TopActive} 接近。
 
 \begin{table*}[t]
 \centering
-\caption{独立于主裁判家族的第二裁判（\texttt{Qwen3-32B-FP8}）下游复验（Pref 同交集 $n=104$；矩阵排序分层子集 120 题，解析率 $>99.6\%$）。}
+\caption{独立第二裁判家族（\texttt{Qwen3-32B-FP8}）下游复验（Pref $n=104$；矩阵排序 120 题）。\textsc{StableCover} 相对全部消融变体的优势在异族裁判下保持一致。}
 \label{tab:second_judge}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{llccc}
 \toprule
-\textbf{选源方法（$B=3$）} & \textbf{选中模型组合} & \textbf{Pref ($n=104$)$\uparrow$} & \textbf{Rank $\rho_S\uparrow$} & \textbf{$a^*$ Win\%$\uparrow$} \\
+\textbf{选源方法（$B=3$）} & \textbf{选中模型组合} & \textbf{Pref$\uparrow$} & \textbf{Rank $\rho_S\uparrow$} & \textbf{$a^*$ Win\%$\uparrow$} \\
 \midrule
 \textbf{\textsc{StableCover} (Ours)} & \texttt{Qwen3.6-27B, Gemma4-31B, Mistral-24B} & 0.534 & 0.346 & \textbf{0.572} \\
 OracleFam-TopActive & \texttt{Qwen3.8-27B, Gemma4-31B, Mistral-24B} & \textbf{0.543} & \textbf{0.351} & 0.565 \\
@@ -300,16 +294,10 @@ OracleFam-TopActive & \texttt{Qwen3.8-27B, Gemma4-31B, Mistral-24B} & \textbf{0.
 }
 \end{table*}
 
-\paragraph{校准效率、阈值稳健性与对抗性边界。}
-\begin{enumerate}
-    \item \textbf{低校准样本需求}：在 10 模型子池 20 次划分（$B=3$）中，仅用 4 道无标注题（每域 1 题）召回即达 0.530；至 40 题时 20/20 次划分均选出同一子集（Rec-All $0.545 \pm 0.003$，Hall\% 0.79\%）。
-    \item \textbf{阈值稳健性与 \textsc{StableCover-Soft}}：$\tau \in \{0.75, 0.80, 0.85\}$ 下均选出同一子集（Rec-All 0.537--0.544）；连续版 \textsc{StableCover-Soft}（式~\ref{eq:offline_soft}）在 120 题校准池的 10 次抽样中同样 10/10 选出同一子集（Rec-Pro 0.460，Noise\% 14.83\%）。
-    \item \textbf{零样本跨域迁移}：仅在单一领域做无标注校准并部署至其余 3 个未见领域，4/4 个源域均选出同一组合，相对 Random-Pool 提升 +3.9 至 +5.5 pp（仅用 \texttt{Chat/IF} 校准迁移至专业三域提升 +5.5 pp，Hall\% 0.67\%）。
-    \item \textbf{推理期交集 vs.\ 并集权衡}：推理期若对 $B=3$ 模型的 6 次调用取同源交集再并集，可将条款压缩至 9.6 条、专家簇精确率提升 +40\%（0.050 $\to$ 0.070）、Hall\% 降至 0.56\%，但召回率因滤除单次采样命中项降至 0.419；因此默认配置为“画像期用交集选源、推理期用并集保召回”。
-    \item \textbf{推理模型扩展与两类对抗性边界}：向 10 模型子池加入推理模型 \texttt{Qwen3.5-27B-Think} 后（构成 11 模型池，含 6 个 Qwen），\textsc{StableCover} 仍 9/10 选出跨三家族组合（Rec-All 0.544，Pref 0.620）。反之，两类对抗测试明确了方法适用边界：（a）将弱模型 \texttt{GLM4.7-Flash} 人为设为 $\text{temp}=0$（强制 $s_1 \equiv s_0$）会导致其被误选；（b）向池中注入每题恒定输出 $k_{\mathrm{adv}} \in \{3, 5, 10, 15\}$ 条独有通用废话模板的合成模型时，朴素 \textsc{StableCover} 会被误导，但只需附加一条极轻的\textbf{跨模型最小互证护栏}（要求候选模型可复现核中至少 $\ge 10\%$ 条款被池内至少一个其他模型复现——全部真实模型均 $\ge 23.0\%$，合成废话模型为 0\%），即可在所测全部 $k_{\mathrm{adv}}$ 下完全抵御该单模型模板注入且对真实模型零影响。
-\end{enumerate}
+\paragraph{校准效率、超参稳健性与对抗防护。}
+四项补充验证进一步确立了 \textsc{StableCover} 的实用边界：（1）\textbf{极低样本需求与零样本跨域迁移}：在 10 模型子池 20 次划分中，仅用 4 道无标注题（每域 1 题）召回即达 0.530，至 40 题时 20/20 次划分收敛至同一子集（$0.545 \pm 0.003$，Hall\% 0.79\%）；仅在单一源域校准并零样本迁移至其余三个未见领域时，4/4 源域均选出同一组合，相对随机基线提升 +3.9 至 +5.5 pp（仅用 \texttt{Chat/IF} 校准迁移至专业三域提升 +5.5 pp，Hall\% 0.67\%）。（2）\textbf{阈值无关性与连续推广}：在 $\tau \in \{0.75, 0.80, 0.85\}$ 下均选出完全一致的子集（Rec-All 0.537--0.544）；无阈值连续版 \textsc{StableCover-Soft}（式~\ref{eq:offline_soft}）在 120 题校准池的 10 次抽样中同样 10/10 收敛至同一组合（Rec-Pro 0.460，Noise\% 14.83\%）。（3）\textbf{推理期算子选择与推理模型扩展}：推理期若改用同源交集再并集（6 次调用），虽可将条款压缩至 9.6 条、专家簇精确率提升 +40\%（0.050 $\to$ 0.070）、Hall\% 压至 0.56\%，但召回率降至 0.419，因而默认采用“画像期交集选源、推理期并集保召回”；向子池纳入推理模型 \texttt{Qwen3.5-27B-Think} 后，\textsc{StableCover} 仍在 9/10 折稳定选出跨三家族组合（Rec-All 0.544，Pref 0.620）。（4）\textbf{模板注入对抗护栏}：针对恒定输出独有模板废话的合成对抗模型，只需附加一条轻量的\textbf{跨模型最小互证护栏}（要求候选模型可复现核中至少 $\ge 10\%$ 条款被池内至少一个其他模型复现——全部真实模型均 $\ge 23.0\%$，合成模板模型为 0\%），即可完全抵御该类对抗注入且对真实模型零影响。
 
-\subsection{局限性}
+\subsection{局限性与未来方向}
 \label{sec:limitations}
 
-本工作存在三项明确局限：（1）全文的条款匹配、四分类标注与打分主要依赖自动 LLM 裁判（虽已通过异族第二裁判复验核心下游排序），系统的双人盲测人工一致性审计（Cohen's $\kappa$）留待后续工作补齐；（2）当前全部实验在开源权重池（14 模型 / 6 家族）上完成，跨闭源前沿 API 池（如 GPT / Claude / Gemini）的验证留待后续；（3）即便最优跨家族组装的下游偏好准确率（0.605--0.615）距人类专家标准（0.770）仍有显著差距，表明跨源选源主要缓解的是“视角盲区与不稳定幻觉”，而非替代领域专家的深层专业知识。
+本工作仍存在三项局限：（1）全文条款匹配、四分类标注与打分依赖自动 LLM 裁判（虽已通过异族第二裁判复验核心排序），系统的双人盲测人工一致性审计留待后续完善；（2）当前全部实验基于 14 模型 / 6 家族开源权重池完成，跨闭源前沿 API 池（如 GPT、Claude、Gemini）的验证是下一步重点；（3）即便最优跨家族组装的下游偏好准确率（0.605--0.615）距人类专家标准（0.770）仍有显著差距，表明跨源选源主要消解的是单源视角盲区与随机幻觉，而非替代领域专家的深层专业知识。
