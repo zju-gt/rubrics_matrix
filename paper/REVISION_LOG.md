@@ -142,3 +142,15 @@
   - `MRRG (Qwen3.6-27B, 7 calls)`：`Rec-All 0.561, Rec-Pro 0.371, Pref(W) 0.558`
   - **`\textsc{StableCover}` ($B=3$, 3 calls)**：`Rec-All 0.631`（+7.0 至 +14.5 pp, $p<0.001$）、`Rec-Pro 0.486`（+11.5 至 +16.0 pp, $p<0.001$）、`Pref 0.606`（+4.8 至 +6.2 pp）；`$B=5$`（5 calls）进一步升至 `Rec-All 0.696, Rec-Pro 0.537, Pref 0.606`。
 - 明确了与 `ConRub-Med`（依赖参考答案）及 `Rubricon`（正交的高测试时算力回答驱动精炼层）的准确学术定位。
+
+
+---
+
+## 基线与上界估计全面审计与补全（2026-12-18）
+
+一次性修复 7 处基线与上界估计漏洞（`eval_r3_baseline_oracle_audit.py`，纯 CPU 验证）：
+1. **14 模型主表补齐监督上界与全池理论天花板**：加入 `Oracle-Cal (Max-Recall, 80q)`（Rec-All 0.555, 但 Noise 22.03%, Rank $\rho_S$ 0.265）与 364 组穷举单项理论天花板 `Pool Ceiling`（Rec-All 0.562, Hall 0.46%, Pref 0.711, Rank $\rho_S$ 0.306, $a^*$ Win% 0.445），证实 `\textsc{StableCover}` 在 Rank $\rho_S$ 与 $a^*$ Win% 上分别达到全池天花板的 **96.4%** 与 **97.3%**。
+2. **消除 `OracleFam-TopActive` 平局运气偏差**：补充对三个 27B Qwen 平局项取均值的 `Tie-Avg`（Pref 0.606, Rank $\rho_S$ 0.279, $a^*$ Win% 0.426），`\textsc{StableCover}` 仍在五项指标上占优。
+3. **补回经典外部无标签集合选择基线**：`Pure-Geometry DPP`（9/10 被离群弱模型劫持，Hall 3.25%, Rec-All 0.465）与 `Cross-Model Corroboration`（10/10 被 5-Qwen 劫持，WRec-Pro 0.376, Rank $\rho_S$ 0.192）。
+4. **补齐强在线基线（`ETC-40` 与 `Online-SetCover-UCB`）**：诚实揭示静态封闭池上 `ETC-40` 即可胜任（Rec 0.520, Hall 0.65%, Pref 0.623），而动态开放池（$t=150$ 接入 `Mistral-24B`）中 `ETC-40` 选中率 0.0%、`Online-SetCover-UCB` 幻觉升至 1.10% / Pref 跌至 0.591，唯有 `\textsc{Online-StableCover-UCB}` 兼顾新模型自适应与最低幻觉（0.72%）/ 最高 Pref（0.616）；并澄清表 10“离线参考”为全量离线 `\textsc{StableCover}` 稳态表现而非监督 Oracle。
+5. **表 9 MRRG 条款去重口径对齐**：标明 `\textsc{StableCover}` ($B=3$) 经 `bge-m3` 去重后为 **20.1 个唯一语义簇**（与 MRRG-Mistral 的 18.8 条对齐），且去重单份 rubric `Pref = 0.597`。
